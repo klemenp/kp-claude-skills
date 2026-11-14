@@ -228,8 +228,9 @@ The goal is that skipping the flow takes intent, not that it is impossible.
 
 ## Publishing
 
-This repository is private and stays the working repository. The public copy is a
-separate, read-only mirror that receives snapshot commits:
+This repository is private and stays the working repository. The public copy,
+`klemenp/kp-claude-skills`, is a separate, read-only mirror that receives snapshot
+commits:
 `.github/scripts/export-mirror.sh <mirror-clone>` exports `origin/main`, drops the paths
 in `.github/mirror-exclude`, refuses on any denylist match (or with no denylist) and
 commits one snapshot in a local clone of the mirror. It never pushes. Pushing a snapshot

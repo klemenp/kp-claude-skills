@@ -1,4 +1,4 @@
-# kp-skills
+# kp-claude-skills
 
 A library of [Claude Code](https://claude.com/claude-code) skills that take a software
 project from a written specification to merged, reviewed pull requests. The work is
@@ -7,9 +7,10 @@ agents, and stopped at a human whenever a decision is genuinely the human's to m
 
 Written by Klemen Polanec.
 
-> **Status.** This repository is a read-only snapshot of a private working repository,
-> published for reference. Issues and pull requests are not accepted. The code is under
-> the MIT licence; see [LICENSE](LICENSE).
+> **Status.** This repository is a read-only snapshot of a private working repository
+> named `kp-skills` (the name the documentation uses), published for reference. Issues
+> and pull requests are not accepted. The code is under the MIT licence; see
+> [LICENSE](LICENSE).
 
 ## The workflow
 
