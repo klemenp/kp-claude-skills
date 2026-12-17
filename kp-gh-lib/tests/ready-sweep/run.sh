@@ -82,6 +82,7 @@ expect_failure missing-project 2
 expect_failure malformed-project 2 --project foo
 expect_failure malformed-repo 2 --project o/1 --repo nope
 expect_failure malformed-only 2 --project o/1 --only 'a/b/c#1'
+expect_failure status-and-exclude-status 2 --project o/1 --status Ready --exclude-status Backlog
 READY_SWEEP_FAIL_VIEW=1 expect_failure issue-view-failure 1 --project o/1
 
 echo "mismatches: $failures"

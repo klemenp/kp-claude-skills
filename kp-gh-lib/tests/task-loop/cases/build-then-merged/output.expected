@@ -1,0 +1,3 @@
+model: sonnet (label model:sonnet)
+entry: no PR → build
+build: exit=0 log=LOG/task-loop-demo-7-build.log

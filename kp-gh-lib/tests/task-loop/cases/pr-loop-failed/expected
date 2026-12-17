@@ -1,0 +1,2 @@
+outcome=pr-loop-failed reason='pr-loop.sh --wait exited 1: pr-loop.sh: cannot read the loop state' state=LOG/task-loop-demo-7.state.json
+exit 4

@@ -18,7 +18,8 @@
 #      (addSubIssue, replaceParent:true) → moved; already in M<j> → already; else
 #      skipped (`closed` or `milestone <id|none>`). blocked-by: lines are not touched.
 #   3. Acceptance audit: gh label create type:audit, then file-audit.sh deduped on
-#      `audit-unit: milestone:M<k>` and `audit-accepted: <T>#<n>`; closed if still open.
+#      `audit-unit: milestone:M<k>` and `audit-accepted: <T>#<n>`, with --project passed
+#      through when this script has it; closed if still open.
 #   4. Close the decision: a `Resolved → no spec change: audit-close. …` comment unless
 #      one already starts with `Resolved → `, then gh issue close when still open.
 #   5. Merge, then tag, only after step 4 (milestone-gate.sh counts M<k> not done while

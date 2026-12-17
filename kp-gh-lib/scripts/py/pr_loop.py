@@ -59,6 +59,8 @@ NONE_TAIL = re.compile(r"^\s*(none|n/?a|nothing|—|-)(?!\w)", re.I)
 # "No finding declined." says nothing was declined, so the phrase is set aside before a
 # line is tested; a line that names a decline beside it still counts.
 NO_DECLINE = re.compile(r"\bno\s+findings?\s+(?:(?:was|were)\s+)?declined\b", re.I)
+# A line or bullet that opens with "None declined" declines nothing, whatever follows.
+NONE_DECLINED = re.compile(r"^\W*none\s+declined\b", re.I)
 
 USAGE = """usage: pr-loop.sh start <owner/repo> <pr> --project <owner/number> [--model <tier>]
                   [--stall-limit <k>] [--max-cycles <k>] [--log-dir <dir>] [--dry-run]
@@ -174,7 +176,7 @@ def latest_formal(reviews):
 
 
 def classify_review(state):
-    """§2 step 2: what the review phase left on GitHub."""
+    """kp-do-gh-pr-loop §2.1: what the review phase left on GitHub."""
     pr = read_pr(state)
     if pr["state"] == "MERGED":
         return {"kind": "merged", "pr": pr}
@@ -209,9 +211,11 @@ def declined_findings(summary_body):
     """The fix summary's "not actioned" text, or '' when it declined nothing."""
     lines = (summary_body or "").splitlines()
     for index, line in enumerate(lines):
-        if not DECLINED_LINE.search(NO_DECLINE.sub("", line)):
+        label = DECLINED_LINE.search(NO_DECLINE.sub("", line))
+        if not label or NONE_DECLINED.match(line):
             continue
-        tail = re.split(r":", line, maxsplit=1)[1] if ":" in line else ""
+        # Only a colon after the label opens the list: a `file:line` elsewhere is prose.
+        tail = label.string[label.end():].partition(":")[2]
         if tail.strip() and not NONE_TEXT.match(tail) and not NONE_TAIL.match(tail):
             return line.strip()
         bullets = []
@@ -220,7 +224,8 @@ def declined_findings(summary_body):
                 bullets.append(follow.strip())
             elif follow.strip():
                 break
-        named = [b for b in bullets if not NONE_TEXT.match(b.lstrip("-* "))]
+        named = [b for b in bullets
+                 if not NONE_TEXT.match(b.lstrip("-* ")) and not NONE_DECLINED.match(b)]
         if named:
             return "\n".join([line.strip(), *named])
     return ""
@@ -232,7 +237,7 @@ def blocking_decisions(state, *flags):
 
 
 def open_decision(state):
-    """§2.5: an open decision/question/conflict issue whose `blocks:` names this PR or item."""
+    """An open decision/question/conflict issue whose `blocks:` names this PR or item."""
     flags = ["--pr", str(state["pr"])]
     if state.get("issue") and not state.get("referenceOnly"):
         flags += ["--issue", str(state["issue"])]
@@ -242,7 +247,7 @@ def open_decision(state):
 
 
 def raised_item(state):
-    """§3.1's search: the newest open human-gated item carrying `blocks: <repo>#<pr>`."""
+    """The newest open human-gated item carrying `blocks: <repo>#<pr>`."""
     raised = blocking_decisions(state, "--pr", str(state["pr"]))["all"]
     return max(raised) if raised else None
 
@@ -334,7 +339,7 @@ def finish(state, outcome, code, reason=""):
 
 
 def escalate(state, reason, last_findings="", merge_state="", declined=""):
-    """§3: write the evidence and hand the impasse to the escalate child."""
+    """kp-do-gh-pr-loop §2.4: write the evidence and hand the impasse to the escalate child."""
     evidence_path = Path(state["logDir"]) / f"pr-loop-{state['repoName']}-{state['pr']}.evidence.json"
     evidence = {"reason": reason, "cycles": state["cycles"], "stalls": state["stalls"],
                 "lastFindings": last_findings or state.get("lastFindings") or "",
@@ -358,7 +363,7 @@ def outcome_of(reason):
 
 
 def close_out(state):
-    """§4: close the linked item and set it Done. The `Closes #N` keyword closes it only
+    """Close the linked item and set it Done (kp-do-gh-pr-loop §2.6). The `Closes #N` keyword closes it only
     on a default-branch merge, so a merge into `release/M<k>` leaves it open for this."""
     repo, pr = state["repo"], state["pr"]
     merged = gh_json("pr", "view", str(pr), "-R", repo, "--json", "state,mergeCommit")
@@ -647,7 +652,7 @@ def run_preamble(pr, project):
 
 
 def find_linked(preamble, pr_view, repo):
-    """§1.2: the work item the PR closes, or the one its task branch names."""
+    """kp-do-gh-pr-loop §1: the work item the PR closes, or the one its task branch names."""
     issue = preamble.get("issue")
     if issue is None:
         match = CLOSING_REF.search(pr_view.get("body") or "") or TASK_BRANCH.match(pr_view.get("headRefName") or "")

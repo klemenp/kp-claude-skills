@@ -1,0 +1,6 @@
+{"cutoffId": null, "agent": null, "session": null, "latest": null,
+ "humanCandidates": [
+  {"id": 301, "url": "https://github.com/example-org/demo/issues/12#issuecomment-301", "body": "Fable"},
+  {"id": 303, "url": "https://github.com/example-org/demo/issues/12#issuecomment-303", "body": "B"}],
+ "noDecision": null, "findings": null,
+ "fableOpinion": {"id": 302, "url": "https://github.com/example-org/demo/issues/12#issuecomment-302"}}

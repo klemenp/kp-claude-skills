@@ -29,11 +29,12 @@ flowchart TD
     audit -->|findings| items
 ```
 
-Each box is one skill run in a fresh session. Four orchestrators chain them unattended:
+Each box is one skill run in a fresh session. Five orchestrators chain them unattended:
 `kp-do-gh-pr-loop` drives one PR through review and fix until it merges,
 `kp-do-gh-task-loop` drives one item from build to merge, `kp-do-gh-pr-loop-all` walks
-every open PR of a repo, and `kp-do-gh-ready-items` sweeps a whole board, milestone by
-milestone, until nothing is left that an agent can do.
+every open PR of a repo, `kp-do-gh-ready-items` sweeps a whole board, milestone by
+milestone, until nothing is left that an agent can do, and `kp-do-all-auto` runs that
+same sweep over every item not in Backlog, with the Fable model deciding open decisions.
 
 ## Skills
 
@@ -43,6 +44,8 @@ milestone, until nothing is left that an agent can do.
 | | `kp-sync-spec-tasks` | Turns unimplemented requirements into epics and coding items |
 | | `kp-resolve-spec-decision` | Folds an answered decision into the spec and the items it blocks |
 | | `kp-resolve-spec-decision-auto` | Decides open decisions itself when one option is clearly best |
+| | `kp-resolve-decision-fable` | Has the Fable model research and decide one human-gated item, then resolves it |
+| | `kp-resolve-spec-decision-all` | Walks every Ready decision on a board and resolves each answer you give |
 | | `kp-resolve-spec-research` | Researches a `type:research` item in the browser |
 | Intake | `kp-create-gh-item` | Turns a freeform task into a build-ready item |
 | | `kp-check` | Investigates a suspected issue read-only before anything is filed |
@@ -56,11 +59,12 @@ milestone, until nothing is left that an agent can do.
 | | `kp-do-gh-pr-loop-all` | Drives every open PR of a repo to merged |
 | | `kp-do-gh-task-loop` | Drives one item to merged |
 | | `kp-do-gh-ready-items` | Drives every Ready item on a board to merged |
+| | `kp-do-all-auto` | Drives every non-Backlog item on a board to Done, with the Fable model deciding open decisions and `needs-contract` items backfilled to the contract, then built |
 | Audit and maintenance | `kp-audit-alignment` | Audits merged code against the spec, bottom-up |
 | | `kp-compact-project` | Compacts a project's notes and plans to a minimal current state |
-| Standalone | `kp-init-project-repo` | Turns a folder into a version-controlled repository with hooks |
-| | `kp-bootstrap-python-microservice` | Scaffolds a FastAPI service skeleton |
-| | `kp-msg-me` | Sends the operator a Telegram message |
+| Standalone | `kp-msg-me` | Sends the operator a Telegram message |
+| | `kp-fable-consult` | Gets an advisory second opinion from the Fable model |
+| | `kp-fable-decide` | Has the Fable model decide a question, unless its confidence is low |
 | Library | `kp-gh-lib` | Helper scripts the GitHub skills share; not a command |
 
 ## How it holds together
@@ -87,7 +91,7 @@ conventions in [CLAUDE.md](CLAUDE.md) and their
   whole setup costs 2 to 4 points; the commands it replaced cost 102 and 305
   (`kp-gh-lib/NOTES.md` § GitHub API budget).
 - **Model choice from measurement.** On 31 merged items, sonnet items cost about 2.7×
-  the tokens of opus items per item and about 3.7× per line changed, so new items are no
+  the tokens of opus items per item and about 3.6× per line changed, so new items are no
   longer assigned to it (`kp-gh-lib/NOTES.md` § Model-tier evidence, with its confounders).
 - **A merge gate that fails closed.** A PR merges only when CI is green and an approval
   is pinned to its head commit. The gate's limits are written down next to it
@@ -115,9 +119,10 @@ Claude Code harness writes itself (synced Anthropic skills); it's gitignored and
 by `validate_skills.py` by name.
 
 Frontmatter may also set `context: fork` (the skill runs in an isolated subagent and only
-its final reply returns) and `model:` (a cheaper model while the skill runs). Which skills
-use them, and when a heavy read-only phase moves into a subagent instead, follows the
-token-usage rules in `CLAUDE.md`.
+its final reply returns) and `model:` (a cheaper model while the skill runs; the one
+exception, `kp-decompose-gh-task`, is pinned to `model: fable` because its split drives
+every downstream item). Which skills use them, and when a heavy read-only phase moves into
+a subagent instead, follows the token-usage rules in `CLAUDE.md`.
 
 ## Validate
 
@@ -146,6 +151,8 @@ git pull                                  # after merge, to make it live
 ```
 
 Repo and board defaults come from `.claude/spec-sync.json`, so those skills need no flags.
+That file is left out of the public snapshot;
+`kp-sync-spec-tasks/spec-sync.example.json` shows its format.
 
 That flow is enforced by hooks rather than left to discipline, because `main` here is the
 directory Claude actually loads skills from. `.githooks/pre-commit` rejects a commit on

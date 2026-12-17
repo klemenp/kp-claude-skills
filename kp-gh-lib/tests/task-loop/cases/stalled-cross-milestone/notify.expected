@@ -1,0 +1,1 @@
+send demo #7 "Demo item": stalled on example-org/demo#5, a blocker in a later milestone — fix the edge: re-run /kp-sync-spec-tasks (it pulls the blocker forward into the dependent's milestone), or edit the marker to point at the same-or-earlier-milestone item the dependent actually needs

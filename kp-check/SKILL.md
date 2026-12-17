@@ -55,7 +55,7 @@ A suspicion you cannot falsify cannot be investigated. Before spawning anything:
    the subagent's charge.
 3. **If the suspicion is too vague to define that question** (anything affecting which
    behavior/interface/scope is even in question), **ask the operator one targeted
-   question** (global `CLAUDE.md` §1) and re-evaluate before investigating. Do not spawn a
+   question** and re-evaluate before investigating. Do not spawn a
    subagent on a charge you cannot state — and never invent the missing detail.
 
 ## 2. Investigate in a read-only subagent (plan mode)

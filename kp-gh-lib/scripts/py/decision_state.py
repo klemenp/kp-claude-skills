@@ -12,6 +12,7 @@ RESTORED = "<!-- kp-resolve-spec-decision:restored -->"
 NO_DECISION = "<!-- kp-resolve-spec-decision:no-decision -->"
 SESSION = "<!-- decision-source: claude-code-session -->"
 FINDINGS = "<!-- decision-source: kp-resolve-spec-research -->"
+FABLE_OPINION = "<!-- kp-fable-opinion -->"
 AGENT = re.compile(r"<!-- decision-source: (kp-[a-z0-9-]+) -->")
 SKILL_OUTPUT_FRAGMENTS = ("<!-- kp-", "<!-- decision-source:")
 RESOLVER_OUTCOME_PREFIXES = ("Resolved →", "Closed as won't-do", "Goal recorded →")
@@ -117,6 +118,7 @@ def classify(comments):
     agent = latest_with(current, lambda comment: agent_skill(comment) is not None)
     session = latest_with(current, carries(SESSION))
     findings = latest_with(current, carries(FINDINGS))
+    fable_opinion = latest_with(current, carries(FABLE_OPINION))
     no_decision = latest_with(comments, carries(NO_DECISION))
 
     decisions = [comment for comment in (agent, session) if comment is not None]
@@ -148,6 +150,8 @@ def classify(comments):
                              "body": comment["body"]} for comment in candidates],
         "noDecision": no_decision_entry,
         "findings": {"id": findings["id"], "url": findings["html_url"]} if findings else None,
+        "fableOpinion": {"id": fable_opinion["id"], "url": fable_opinion["html_url"]}
+        if fable_opinion else None,
     }
 
 

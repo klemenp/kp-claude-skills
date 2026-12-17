@@ -48,4 +48,4 @@ notifications*).
 - The script is the only side-effecting part; it has a network timeout and verifies the
   API returned `ok:true` before claiming success.
 - Keep secrets out of the skill: never paste the token/chat id into this file or into
-  command arguments — they live only in the env or the gitignored config file.
+  command arguments — they live only in the env or the config file outside the repository.

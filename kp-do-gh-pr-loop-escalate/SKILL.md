@@ -48,7 +48,7 @@ line through `run-child.sh`, and a fork has not been probed to print it.
    `decision` issue as an existing one. If one exists, **reuse it** — make sure it
    is still assigned, prioritised, and on the board, and repair it per
    `~/.claude/skills/kp-gh-lib/NOTES.md` § *Before raising a human-gated item* when it
-   carries `goal-ref:` — and skip to step 5. Never raise a second decision issue for
+   carries `goal-ref:` — and skip to step 4's edge check. Never raise a second decision issue for
    the same impasse on a re-run.
 2. **Type it by the nature of the impasse:** `type:decision` (needs a binding call —
    stall, merge-blocked, max-cycles), `type:conflict` (reviewer and fixer disagree —
@@ -119,7 +119,7 @@ line through `run-child.sh`, and a fork has not been probed to print it.
 ## 2. Report
 
 Print the decision issue raised or reused (`#<d>`, its URL and type) or why none was
-raised, its report line from NOTES § *Every new item has a milestone* for an issue §1.3
+raised, its report line from NOTES § *Every new item has a milestone* for an issue step 4
 created (with `create-item.sh`'s `notify` skip, if any — filing the issue is what pings
 the operator), the comments posted or skipped, and the board move.
 `pr-loop.sh` reads the outcome from GitHub, never from this output.

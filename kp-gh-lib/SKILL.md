@@ -11,9 +11,11 @@ Not a skill to run. It sits at the top level only because this repository is
 these scripts by absolute path (`~/.claude/skills/kp-gh-lib/scripts/<name>`) rather than
 each carrying its own copy of the same GraphQL queries and token sum.
 
-Every script is bash plus stdlib `python3`, prints usage and exits `2` on bad arguments,
-and exits non-zero on failure. A wrapper's Python program lives beside it in
-`scripts/py/` (`pr-loop.sh` runs `scripts/py/pr_loop.py`), never inside the shell file. Results go to stdout, diagnostics to stderr. The GitHub API
+Every script is bash plus stdlib `python3` (`worktree.sh` and `repo-roots.sh` also need
+`jq`), prints usage and exits `2` on bad arguments,
+and exits non-zero on failure. A wrapper's longer Python program lives beside it
+in `scripts/py/` (`pr-loop.sh` runs `scripts/py/pr_loop.py`); a few scripts inline short
+ones. Results go to stdout, diagnostics to stderr. The GitHub API
 budget rules these scripts exist to honour, and their rationale, are in `NOTES.md`.
 
 ## `scripts/preamble.sh`
@@ -33,8 +35,8 @@ field-list` or a board-wide `gh project item-list`.
  "project": {"owner": "example-org", "number": 4, "id": "PVT_…", "ownerType": "user"},
  "status":   {"fieldId": "PVTSSF_…", "options": {"Ready": "61e4505c", "…": "…"}},
  "priority": {"fieldId": "PVTSSF_…", "options": {"P0": "79628723"}, "top": "79628723"},
- "issue": 89, "itemId": "PVTI_…", "itemStatus": "Ready",
- "pr": {"number": 112, "head": "task/89-preamble-sh", "headSha": "…",
+ "issue": 41, "itemId": "PVTI_…", "itemStatus": "Ready",
+ "pr": {"number": 43, "head": "task/41-add-coupon-field", "headSha": "…",
         "base": "main", "isDraft": false, "state": "OPEN"}}
 ```
 
@@ -101,12 +103,15 @@ login is not an assignable user.
 ## `scripts/ready-sweep.sh`
 
 `ready-sweep.sh --project <owner>/<number> [--repo <owner/name>] [--only <#,#,…>]
-[--label <name>] [--status <name>]` — the board sweep `kp-do-gh-ready-items` §1 runs:
+[--label <name>] [--status <name> | --exclude-status <name>] [--from-file <json>]` — the board sweep
+`kp-do-gh-ready-items` §1 and `kp-do-all-auto` run:
 one line per selected item, so the skill reads a handful of lines instead of the board
 JSON and every body. It keeps OPEN issues in Status `--status` (default `Ready`) carrying
 `type:coding` or a human-gated type, narrowed by `--repo`, `--only` (`#n`, `n`, `name#n`
-or `owner/name#n`) and `--label`. Lines sort by kind in this order, then repo, then
-number:
+or `owner/name#n`) and `--label`. `--exclude-status <name>` instead keeps every item whose
+Status is set and is not `<name>` (an item with no Status is still dropped); it excludes
+`--status`, and giving both is a usage error. `kp-do-all-auto` passes it the board's
+Backlog option. Lines sort by kind in this order, then repo, then number:
 
 ```
 ambiguous #7 | o/a, o/b
@@ -123,7 +128,7 @@ or title-prefix mismatch (`none` without one). A `gated` line's fourth field is
 and whether one picks an outcome is the caller's judgment — `<fallback>` is the state if
 none does.
 
-Cost: one narrow paginated GraphQL query (3 points on a 254-item board; a user-login miss
+Cost: one narrow paginated GraphQL query (about 3 points on a board of a few hundred items; a user-login miss
 retries once as an organization, 1 more), then one `gh issue view` (1 point) per survivor
 of the sweep's own filters only, and REST-only `decision-state.sh` reads. Exit `0` swept
 (no lines is a valid result), `1` a GitHub call failed (stdout empty, one stderr line),
@@ -211,7 +216,7 @@ the same owner), `<n>` being that issue or PR number. Two REST issue searches fi
 candidates; search is over-broad, so each hit counts only once its exact marker line is
 read — `#380` never counts for `#38`. A dependent is promoted only when it is open,
 labelled `type:coding`, `Blocked` on this board, every `blocked-by:` blocker it lists is
-done, and the `kp-do-gh-task-loop` §1.3 open-decision check finds nothing. A blocker is
+done, and the decision check of § *`task-loop.sh`* finds nothing. A blocker is
 done when it is an issue that is closed or a pull request that is merged: REST reports a
 PR closed unmerged as `closed` too, so the script reads the PR's
 `pull_request.merged_at`, and an open or unmerged PR keeps the dependent where it is.
@@ -483,13 +488,21 @@ linked to that project:
 ```json
 {"issue": "example-org/shop-api#77", "milestone": "M5", "epic": "example-org/shop-api#6",
  "waitingOn": "M2", "openEarlier": ["example-org/shop-api#17", "example-org/shop-api#19"],
+ "auditNeeded": null, "auditRound": 0, "lastAuditFiled": null,
  "crossEdges": [{"issue": "example-org/shop-api#17", "milestone": "M2",
                  "blockedBy": "example-org/shop-api#40", "blockerMilestone": "M4"}]}
 ```
 
-`waitingOn` is `null` when the gate is open: the issue has no milestone, or every non-epic
-item of every earlier milestone is closed. Otherwise it is the earliest milestone with an
-open non-epic item, and `openEarlier` lists that milestone's open non-epic items.
+`waitingOn` is `null` when the gate is open: the issue has no milestone, or every
+earlier milestone is done. A milestone is done when every non-epic item under it is closed,
+no audit-close decision for it is open, and either a `type:audit` issue carrying
+`audit-unit: milestone:M<k>` was created after the last of those items closed or a closed
+`type:decision` carrying `audit-close: M<k>` exists (`NOTES.md` § *Milestone sequencing* →
+*Audit gate*). Otherwise `waitingOn` is the earliest milestone that is not done, and
+`openEarlier` lists its open non-epic items (`[]` when only the audit is missing).
+`auditNeeded` is that milestone when all its items are closed but it has no current audit
+and no audit-close decision; `auditRound` counts its audit issues, and `lastAuditFiled` is
+the newest one's `audit-filed:` list (`null` with no audit issue).
 `crossEdges` lists each `blocked-by:` edge, from the issue or an `openEarlier` item, onto
 an open issue in a later milestone than the dependent's own — an edge that stalls both
 milestones. A pull-request blocker has no milestone, so it is never a cross edge.
@@ -499,7 +512,7 @@ milestone epic, filtered to the project's linked repos (one 1-point GraphQL look
 hit confirmed by its label and marker line. The walk then goes down
 the earlier milestones' sub-issue trees in ascending order — 1 point per page of children,
 into every sub-epic, closed ones included, but never into a nested milestone epic — and
-stops after the first milestone with open work. Each `blocked-by:` target costs one
+stops after the first milestone that is not done. Each `blocked-by:` target costs one
 `milestone-of.sh` call. Exits `1` at the first failed lookup, or when the project is not
 found or links no repository, and prints no JSON; `2` on bad arguments, `--project`
 included.
@@ -567,7 +580,7 @@ exits `0`.
 integration branch `release/M<k>` into the default branch of every repo in
 `milestone-gate.sh --milestone`'s `repos` (found through `KP_GH_LIB_BIN`, default its own
 directory), so the tag `milestone-tag.sh` places next lands on the merge commit
-(`NOTES.md` § *Audit gate* → *Milestone branch*). Per repo carrying `release/M<k>`: the
+(`NOTES.md` § *Milestone sequencing* → *Milestone branch*). Per repo carrying `release/M<k>`: the
 default branch is merged into it (`POST repos/{r}/merges`), the open `release/M<k>` →
 default PR is found or created (body carries `milestone-merge: M<k>` and no closing
 keyword), its CI is waited on (`gh pr checks --watch`, 540 s), and it is merged with `gh pr merge --merge --delete-branch` — a merge commit,
@@ -590,7 +603,7 @@ branch; `<sha>` is the new default-branch HEAD. A repo that fails goes no furthe
 script carries on with the next. A merged repo's branch is deleted, so a re-run reports it
 `no-branch` and retries only the repos still carrying `release/M<k>`. Unlike
 `spec-pr-fastmerge.sh`, `no checks reported` is not a pass at once
-(decision #343: a whole-milestone merge never lands without CI having run): it
+(a whole-milestone merge never lands without CI having run): it
 re-polls `gh pr checks` (60 s timeout) after `sleep 30`, up to 10 times; once checks
 appear the watch runs again and decides, and only a PR still reporting none after the
 10th re-poll passes. Each repo with a branch can therefore wait up to
@@ -619,7 +632,7 @@ No milestone prints `milestone` and `branch` as `null` and creates nothing. With
 true`) — unless an earlier `release/M<j>` (j < k) still exists, which means that
 milestone has not merged yet: then it creates nothing, prints `earlier-unmerged
 release/M<j>` (the lowest such j) on stderr and exits `3`. Only names matching
-`release/M<digits>` exactly count. Cost: 1 GraphQL point and 2–5 REST calls. Exits `0`
+`release/M<digits>` exactly count. Cost: 1 GraphQL point and 1–5 REST calls. Exits `0`
 resolved, `1` when an API call or `milestone-of.sh` failed (stderr names it, nothing on
 stdout), `2` on bad arguments, `3` earlier-unmerged. `kp-do-gh-task` §1.1 is its caller;
 the fixtures in `tests/milestone-branch/` cover it offline.
@@ -644,8 +657,9 @@ any call. Steps, in order, each checking before it acts so a re-run finishes a p
    touched.
 3. **Acceptance audit** — `gh label create type:audit --force`, then `file-audit.sh`
    titled `Audit M<k> <YYYY-MM-DD>`, deduped on `audit-unit: milestone:M<k>` and
-   `audit-accepted: <T>#<n>`, its body naming the moved and already items; closed when
-   still open. Never linked to an epic.
+   `audit-accepted: <T>#<n>`, its body naming the moved and already items, with
+   `--project` passed through when this script has it; closed when still open. Never
+   linked to an epic.
 4. **Close the decision** — a `Resolved → no spec change: audit-close. Decision: B — moved
    <refs> to M<j>; audit #<a>` comment unless a comment already starts with `Resolved → `,
    then `gh issue close --reason completed` when still open.
@@ -752,19 +766,29 @@ when the create failed (nothing else runs), `2` on bad arguments.
 ## `scripts/file-audit.sh`
 
 `file-audit.sh --repo <owner/repo> --title <t> --body-file <f> [--tokens <start-iso>
-<marker>] [--dedup-line '<marker>: <value>']…` — files a closed `type:audit` report issue
+<marker>] [--dedup-line '<marker>: <value>']… [--project <owner>/<number>]` — files a
+closed `type:audit` report issue
 in one call, for `kp-audit-alignment` §8.3 and `audit-close-move.sh` (option B of
-`kp-resolve-spec-decision` § *Audit-close branch*). A `type:audit` report is never placed, assigned or added to a
-board, so it does not go through `create-item.sh`. In order: `ensure-labels.sh --repo
+`kp-resolve-spec-decision` § *Audit-close branch*). A `type:audit` report is never
+placed in a milestone, linked as a sub-issue or assigned, so it does not go through
+`create-item.sh`; with `--project` it is added to that board with Status `Done`. In
+order: `ensure-labels.sh --repo
 <repo> type:audit`; with `--dedup-line`, one `find-marker.sh <repo> <marker> <value>
 --state all --label type:audit` per line, and an issue every line's search returned is a
 hit — the highest-numbered hit is closed if still open and printed with `"reused": true`,
-and nothing else runs; `gh issue create --label type:audit --body-file <f>`; with
+and nothing else runs but the board step; `gh issue create --label type:audit --body-file <f>`; with
 `--tokens`, `report-tokens.sh <start-iso> <marker> <repo> <n>`, whose row replaces every
 `__TOKENS__` in the body (`gh issue edit --body-file`) — best-effort, a failure prints
 `file-audit: token fill skipped — <reason>` on stderr and the script carries on; then
-`gh issue close`. Arguments are checked before any call: a `--dedup-line` not shaped
-`<marker>: <value>`, or `--tokens` with no `__TOKENS__` in the body, exits `2`.
+`gh issue close`. The board step, only with `--project`, runs last on both the created and
+the reused path: `resolve-board.sh <owner> <number>`, `item-id.sh <repo> <n>
+<projectId>`, the `addProjectV2ItemById` mutation when the issue has no item there, then
+`set-status.sh` to the Status option named `Done`. It is best-effort: any failure (a
+failed call, GraphQL errors, unreadable JSON, no Status field, no `Done` option) prints
+`file-audit: board add skipped — <reason>` on stderr and changes neither the exit code
+nor the printed JSON. Arguments are checked before any call: a `--dedup-line` not shaped
+`<marker>: <value>`, `--tokens` with no `__TOKENS__` in the body, or a `--project` not
+shaped `<owner>/<digits>` exits `2`.
 
 ```json
 {"number": 12, "url": "https://github.com/…/issues/12", "reused": false}
@@ -811,7 +835,7 @@ Every step checks before it acts, so a re-run finishes a partial call.
 ```
 
 `action` is `escalated`, `already-escalated`, `created`, `restored`, or `null` on exit
-`3`. Exits `0` done, `1` a GitHub failure (after a change, `skipped` names the step —
+`3` and on an exit `1` whose revert failed. Exits `0` done, `1` a GitHub failure (after a change, `skipped` names the step —
 `comment`, `edit`, `label`, `revert`, `notify`, or `create-item.sh`'s own), `2` bad arguments, `3`
 the escalation comment could not be posted (nothing changed, or the created item was
 reverted to the technical one).
@@ -927,8 +951,8 @@ offline fixture.
 **The rule:** a skill that passes `--code-root` to `read-context.sh` or `lint-item.py`
 passes the directory `fresh-checkout.sh` printed, never a raw clone path, so a stale or
 edited clone never makes the lint or the cold reader judge old code. `kp-review-gh-pr`,
-`kp-fix-pr` and `kp-do-gh-task` are exempt: they read a worktree at the PR head or
-branched from `origin/<default branch>`.
+`kp-fix-pr` and `kp-do-gh-task` are exempt: they work from the checkout their own preamble
+has just guarded and fetched, or from a worktree made from it.
 
 ## `scripts/ensure-checkout.sh`
 
@@ -958,10 +982,11 @@ per repo per pass; every other caller ignores it.
 Exits `0` with the path printed, `1` on a clone or fetch failure, `2` on bad arguments,
 `5` when there is no usable primary checkout (missing without `--clone`, not a git
 checkout, a worktree, an origin naming another repo) — `preamble.sh`'s guard code. The
-offline fixture is `tests/ensure-checkout/run.sh`. Called by `kp-do-gh-task-loop` and
-`kp-do-gh-pr-loop` §0.2 (`--here --no-fetch`), `kp-do-gh-pr-loop-all` §0.2
-(`<R> --workspace <ws> --clone`) and `kp-do-gh-ready-items` §0.2 (`--here --no-fetch`)
-and §1.7–§1.8 (`<owner/name> --workspace <ws> --clone`).
+offline fixture is `tests/ensure-checkout/run.sh`. Its callers include
+`task-loop.sh`, `kp-do-gh-pr-loop` §0.2, `kp-do-gh-ready-items` §0.2 and
+`kp-resolve-spec-decision-all` §1 (`--here --no-fetch`), and `kp-do-gh-task-loop` §2,
+`kp-do-gh-pr-loop-all` §0.2, `kp-do-gh-ready-items` §1.7–§1.8 and
+`kp-resolve-spec-decision-all` §4 (`<owner/name> --workspace <ws> --clone`).
 
 ## `scripts/worktree.sh`
 
@@ -1095,7 +1120,7 @@ Only for a spec-backed item (a `spec-ref:` marker or any `spec:` line):
   loads that REQ anchor, a section whose anchor starts with `adr-<n>`, or a same-numbered
   section of another file. The key is the target (`<path>#<anchor>`) for a resolved ref and the raw text
   for an unresolved one — a `§n` resolved into its own file is dismissed by target only, so
-  dismissing an "Payments spec §8" does not also dismiss the file's own §8. The FAIL line prints
+  dismissing a "Payments spec §8" does not also dismiss the file's own §8. The FAIL line prints
   the key to use.
 
 Then always `INFO bytes=<read-context.sh total> acs=<n> spec-sections=<n>`. REST only, 30 s
@@ -1108,8 +1133,8 @@ which a stub `gh` serves) run offline with
 ## `scripts/backfill-candidates.sh`
 
 `backfill-candidates.sh --repo <owner/repo> --project-id <id> --sha <synced SHA>
-[--labelled]` — the candidate list `kp-backfill-contract` lints (§7.1 steps 2–4, and the
-§7.4 stale-label pass's enumeration and status lookup); selection by lint stays in the
+[--labelled] [--only <n,n,…>]` — the candidate list `kp-backfill-contract` lints (§1.1 steps 2–4, and the
+§1.4 stale-label pass's enumeration and status lookup); selection by lint stays in the
 skill. It lists with `gh issue list -R <repo> --state open --label type:coding --limit 1000
 --json number,title,body,labels`, or with `--labelled` `gh issue list -R <repo> --label
 needs-contract --state open --limit 1000 --json number,title,body,labels`. An item carrying
@@ -1124,11 +1149,21 @@ per item looked up**: `In progress` or `In review` is `skip: "in-progress"`, any
 status and an item not on the board `skip: null`. It prints one JSON array sorted by
 number — `{"number", "title", "body", "labels": [names], "status": "<name>" | null,
 "failedAtSha", "skip": null | "unchanged-failure" | "in-progress"}` per listed item,
-`status` `null` too for an item never looked up — and `[]` for an empty listing. Exits `0`
+`status` `null` too for an item never looked up — and `[]` for an empty listing.
+
+`--only <n>[,<n>…]` (with `--labelled` only; `kp-backfill-contract --only`) keeps just the
+listed numbers: the listing call is unchanged, and an issue it holds that is not listed is
+dropped right after it — no comments read, no `item-id.sh` lookup. A listed number the
+listing lacks (closed, or not labelled) is simply absent; a repeated number counts once,
+and a repeated `--only` flag keeps the last value. A kept issue has `failedAtSha` and
+`status` read and reported as above, but its `skip` is always `null`: `In progress` and
+`In review` are not skipped. Without `--only` nothing changes. Exits `0`
 listed, `1` when any `gh` call or `item-id.sh` fails (nothing on stdout, its stderr passed
 through), `2` on bad arguments, checked before any GitHub call (a missing `--repo`,
 `--project-id` or `--sha`, a `--repo` not `<owner>/<name>`, a `--sha` not 7–40 lowercase
-hex, an unknown flag). `tests/backfill-candidates/run.sh` is its offline fixture.
+hex, an unknown flag, `--only` without `--labelled`, and an `--only` value with any
+comma-separated entry not matching `[1-9][0-9]*` — empty, `3,,4`, `0`, `03`, a space, a
+non-digit). `tests/backfill-candidates/run.sh` is its offline fixture.
 
 ## `scripts/report-tokens.sh`
 
@@ -1153,13 +1188,13 @@ GraphQL points.
 
 ## `scripts/find-task-pr.sh`
 
-`find-task-pr.sh <owner/repo> <issue>` — a work item's PR, so `kp-do-gh-task-loop` §1.2
-and §2 and `item-outcome.sh` no longer restate the lookup:
+`find-task-pr.sh <owner/repo> <issue>` — a work item's PR, so `task-loop.sh`
+and `item-outcome.sh` no longer restate the lookup:
 
 ```json
-{"pr": {"number": 183, "state": "MERGED", "isDraft": false,
-        "headRefName": "task/182-backfill-second-fold", "mergeStateStatus": "UNKNOWN"},
- "closed": [180]}
+{"pr": {"number": 43, "state": "MERGED", "isDraft": false,
+        "headRefName": "task/41-add-coupon-field", "mergeStateStatus": "UNKNOWN"},
+ "closed": [42]}
 ```
 
 Branch first: `gh pr list --state all --search "head:task/<n>-"`, filtered to a
@@ -1181,7 +1216,7 @@ carrying a `jq` filter and a GraphQL mutation:
 
 ```json
 [{"number": 41, "url": "https://github.com/example-org/shop-tools/pull/41",
-  "boardItem": "PVTI_lAHOACn5E84Bi0Mkzg…"},
+  "boardItem": "PVTI_…"},
  {"number": 43, "url": "https://github.com/example-org/shop-tools/pull/43", "boardItem": null}]
 ```
 
@@ -1203,7 +1238,7 @@ best-effort: its `boardItem` is `null`, one stderr line names the PR, and the ex
 lookup:
 
 ```json
-{"issue": 182, "via": "closes", "decision": null, "decisions": [], "referenceOnly": false}
+{"issue": 41, "via": "closes", "decision": null, "decisions": [], "referenceOnly": false}
 ```
 
 One `gh pr view --json body,headRefName`; the human-only fence is dropped from the body
@@ -1235,8 +1270,7 @@ answer. Only when `issue` is set does it read the issue (`gh issue view
 
 `item-outcome.sh <owner/repo> --issue <n> --project <owner/number>` or
 `item-outcome.sh <owner/repo> --pr <p>` — what a child run left behind, read from GitHub
-state and never from the child's log, so `kp-do-gh-ready-items` §3.2,
-`kp-do-gh-task-loop` §3, `kp-do-gh-pr-loop-all` §2 step 3,
+state and never from the child's log, so `task-loop.sh`'s PR phase, `kp-do-gh-pr-loop-all` §2 step 3,
 `kp-resolve-spec-decision` §4.7 and `kp-resolve-spec-decision-auto` §4.4 no longer
 restate the ladder. The capacity check stays in each caller and runs first; the script
 has no `capacity-limit` outcome. It prints one line, `outcome=` first and then only the
@@ -1244,7 +1278,7 @@ keys that outcome sets, always in the order `pr=`, `decision=`, `mergeStateStatu
 `blocker=`, `milestone=`:
 
 ```
-outcome=parked pr=183 mergeStateStatus=BLOCKED
+outcome=parked pr=43 mergeStateStatus=BLOCKED
 ```
 
 `--issue`, first match wins (`pr` and `closed` are `find-task-pr.sh`'s; "no PR" means
@@ -1281,7 +1315,7 @@ run offline against stub siblings and a fake `gh` with
 ## `scripts/blocker-state.sh`
 
 `blocker-state.sh <owner/repo> <issue>` — the state of every `blocked-by:` blocker of an
-item, so `kp-do-gh-task-loop` §1.4 and `kp-do-gh-ready-items` §2.2, §2.3, §3.2 and §3.3
+item, so `task-loop.sh` and `kp-do-gh-ready-items` §2.2, §2.3 and §3.3
 no longer restate the lookups and the milestone comparison:
 
 ```json
@@ -1318,11 +1352,11 @@ the failing command's stderr) when the body read, a `milestone-of.sh` call, a UR
 
 `find-blocking-decision.sh <owner/repo> [--issue <n>] [--pr <p>] [--spec-ref <s>]
 [--from-file <json>]` — the open human-gated issue blocking a work item, its PR or its
-`spec-ref`, so `pr-loop.sh`, `kp-do-gh-task-loop` §1.3 and §3 and `kp-do-gh-pr-loop-all`
+`spec-ref`, so `pr-loop.sh`, `task-loop.sh` and `kp-do-gh-pr-loop-all`
 §2 no longer restate the search:
 
 ```json
-{"decision": 105, "all": [105, 110]}
+{"decision": 45, "all": [45, 47]}
 ```
 
 At least one target flag is required. Each target is one `find-marker.sh <owner/repo>
@@ -1433,14 +1467,15 @@ from its issue comments in one call, so `kp-review-gh-pr`, `kp-fix-pr` and
 `kp-do-gh-pr-loop` no longer page through every comment and parse it in prose:
 
 ```json
-{"head": "f23e59a…",
- "verdict": {"id": 5699700124, "verdict": "APPROVED", "reviewed": "f23e59a…",
+{"head": "a1b2c3d…",
+ "verdict": {"id": 903, "verdict": "APPROVED", "reviewed": "a1b2c3d…",
              "atHead": true, "createdAt": "…", "updatedAt": "…"},
- "denial": {"id": 5699061946, "reviewed": "9fe2dce…", "createdAt": "…", "updatedAt": "…",
-            "findings": "**Blockers**\n- …", "count": 9, "fingerprint": "4ec8fd8…",
-            "bySeverity": {"blockers": 0, "major": null, "minor": null, "nits": null,
+ "denial": {"id": 901, "reviewed": "0f1e2d3…", "createdAt": "…", "updatedAt": "…",
+            "findings": "**Blockers**\n- …\n\n**Major**\n- …", "count": 2,
+            "fingerprint": "9c8b7a6…",
+            "bySeverity": {"blockers": 1, "major": 1, "minor": null, "nits": null,
                            "ci": 0, "combined": null}},
- "fixSummary": {"id": 5699417811, "createdAt": "…", "updatedAt": "…", "body": "…"},
+ "fixSummary": {"id": 902, "createdAt": "…", "updatedAt": "…", "body": "…"},
  "rounds": {"verdicts": 2, "denials": 1, "fixSummaries": 1}}
 ```
 
@@ -1448,7 +1483,7 @@ from its issue comments in one call, so `kp-review-gh-pr`, `kp-fix-pr` and
 the latest one requesting changes, both by `updated_at` — the key the calling skills
 already used. The reviewer marks both outcomes with that marker, so a comment is an
 approval only when it carries a `verdict: APPROVED` line; anything else, including the
-pre-2026-09 format with no `verdict:` line at all, is a denial. The head-SHA line is
+older format with no `verdict:` line at all, is a denial. The head-SHA line is
 `approved:` on an approval and `reviewed:` on a denial, and either lands in `reviewed`,
 the head the verdict was made against; `atHead` says whether that is still the PR's head.
 
@@ -1458,7 +1493,7 @@ top-level bullets and `fingerprint` its whitespace-normalised sha256 — the
 `bySeverity` counts the bullets under each bold group: `blockers` and `ci` are always
 numbers, while `major`/`minor`/`nits` are filled only when the body lists them as
 separate groups and `combined` only under the legacy joint `**Major / Minor / Nits**`
-heading. A body predating the §6 template scores every group `0`/`null`.
+heading. A body predating `kp-review-gh-pr` §6's template scores every group `0`/`null`.
 
 `fixSummary` is the latest `<!-- kp-fix-pr:summary -->` comment **newer than** `denial`,
 else `null` — so `kp-fix-pr`'s "already addressed, awaiting re-review" stop is one field.
@@ -1564,7 +1599,8 @@ prose copies:
  "latest": "agent",
  "humanCandidates": [{"id": 5703, "url": "…", "body": "B"}],
  "noDecision": {"id": 5690, "url": "…", "newerDecision": true},
- "findings": null}
+ "findings": null,
+ "fableOpinion": null}
 ```
 
 A marker counts only as a whole trimmed line, and "latest", "after" and "newer" order by
@@ -1589,6 +1625,10 @@ A marker counts only as a whole trimmed line, and "latest", "after" and "newer" 
 - `findings` — the latest `<!-- decision-source: kp-resolve-spec-research -->` comment.
   It is also `agent` until a later agent decision lands, so callers read the findings
   comment from here, never from `agent`.
+- `fableOpinion` — the latest `<!-- kp-fable-opinion -->` comment: an advisory opinion,
+  never a decision (`kp-gh-lib/NOTES.md` § *Human-gated item body* → *Fable opinion*).
+  It is skill output, so never a `humanCandidates` entry; a Fable request among the
+  candidates is still pending when it is newer than this comment.
 
 One paginated REST read of `repos/<owner/repo>/issues/<n>/comments` — no GraphQL points —
 30 s per `gh` call. Exits `0` on a read (including no comments), `1` on a GitHub failure
@@ -1611,7 +1651,9 @@ scripts/headless-settings.json`, plus `--model` when given and `--chrome` when g
 child that drives Claude in Chrome) and waits for it in the
 **foreground** — the launch-detached / poll-a-sentinel dance `kp-do-gh-pr-loop` and
 `kp-do-gh-task-loop` used to restate in prose (`NOTES.md` § *Waiting in a headless
-session*). The launch call returns as soon as the child is detached:
+session*). The settings file's one hook runs `restore-run-state.py` after a compaction,
+which puts the run's saved state back into context (`NOTES.md` § *Run state across
+compaction*). The launch call returns as soon as the child is detached:
 
 ```
 status: running log=/…/pr-loop-shop-app-88-cycle1.log
@@ -1814,10 +1856,11 @@ run-lock.sh (acquire|release|status) --workspace <dir> <key> [--pid <n>]
 ```
 
 An exclusive per-key run lock, so two runs never drive the same work item at once.
-`kp-do-gh-task-loop` §0.4 acquires `<repo-name>-<n>` for its whole run and releases it in
-§4; `kp-do-gh-ready-items` §3.1 and §3.2 read its `status` before launching or judging a
-task-loop child. `kp-do-gh-ready-items` §0.4a holds `ready-items-<owner>-<number>` — one
-live pass per board — and releases it in §4.
+`task-loop.sh start` acquires `<repo-name>-<n>` for the item's run and releases it at its
+terminal exit (`kp-do-gh-task-loop` §2 takes it back across an audit round);
+`kp-do-gh-ready-items` §3.1 reads its `status` before starting a `task-loop.sh` run. `kp-do-gh-ready-items` §0.4a holds `ready-items-<owner>-<number>` — one
+live pass per board — and releases it in §4; `kp-do-all-auto` holds the same key, so the
+two never sweep one board together.
 
 The lock is `<dir>/.kp-locks/<key>.lock`, outside every repo; `<key>` matches
 `^[A-Za-z0-9._-]+$`, `<dir>` must exist, and `acquire` creates `.kp-locks/`. The **owner
@@ -1871,7 +1914,10 @@ running child through `run-child.sh`. When the child is done, it checks the chil
 for a usage limit, then classifies the outcome from GitHub state (`pr-verdict-state.sh`,
 never the child's stdout). It updates the state file and launches the next phase:
 `kp-fix-pr`, another review, or the one `kp-do-gh-pr-loop-escalate` child, handed an
-`<…>.evidence.json` file, which raises the human-gated item. The call returns
+`<…>.evidence.json` file, which raises the human-gated item. After a review that left no verdict
+while checks are still pending it launches nothing and enters the `ci-wait` phase: each
+`--wait` polls the PR's checks every 60 s, for up to 60 minutes in all, then launches the
+next review once none is pending, or escalates `ci-not-settling` at the cap. The call returns
 `status: running` within `--wait-max-sec` (default 480).
 
 The tier — `--model`, else the linked item's `model:*` label value, else `opus` — is
@@ -1893,11 +1939,150 @@ close-out: it closes the linked issue if it is still open, sets its board item t
 and calls `unblock-dependents.sh`. Last, it runs `branch-cleanup.sh` on the PR's head
 branch from the primary checkout `start` ran in, recording its result as the close-out's
 `branch` key (a state file without `headRefName` skips it). A PR already merged on
-entry gets only the close-out and writes no state file. `--dry-run` prints the plan and
+entry gets only the close-out, writes no state file, and its terminal line has no `state=`. `--dry-run` prints the plan and
 writes nothing.
 
 Exit: `0` merged or a dry-run plan · `3` still running · `4` parked (the reason names the
-decision issue) · `5` capacity-limit · `1` a failed lookup or launch, state unchanged ·
+decision issue when one was raised), or a PR closed or draft on entry · `5` capacity-limit · `1` a failed lookup or launch, state unchanged ·
 `2` bad arguments. Siblings are found through `KP_GH_LIB_BIN` (default the script's own
 directory); the fixtures in `tests/pr-loop/` replay the loops against fakes offline with
 `kp-gh-lib/tests/pr-loop/run.sh`.
+
+## `scripts/task-loop.sh`
+
+```
+task-loop.sh start <owner/repo> <n> [--project <number|owner/number|id>] [--model <tier>]
+             [--max-cycles <k>] [--spec-repo <owner/repo>] [--log-dir <dir>] [--dry-run]
+task-loop.sh --wait <state-file> [--wait-max-sec <s>]
+```
+
+Drives one work item to a terminal outcome — the run `kp-do-gh-task-loop` drives — so
+that skill spends a handful of turns per item instead of one per GitHub read, child
+launch and wait. Same shape as `pr-loop.sh`. **This section is the single source of the
+item's decision tree, outcomes and exits;** the skill only routes on them.
+
+**Start.** `start` runs from the item's primary checkout: `ensure-checkout.sh --here
+--no-fetch` (a linked worktree is exit `2`), then `preamble.sh --issue <n> [--project
+…]` (a guard or project failure is exit `2`, its stderr passed on), and `<owner/repo>`
+must be the preamble's `repo`. It takes the item lock — `run-lock.sh acquire
+--workspace <checkout's parent> <repo-name>-<n>`, owner `$CLAUDE_PID` — before any item
+read: held → outcome **`already-running`** (the holder's pid, start time and log, or
+session), exit `1`/`2` → **`lock-failed`**; neither writes a state file or notifies, and
+a `takeover=` is a report line. Then it reads the issue (`gh issue view … --json
+number,title,body,labels,state,url,comments`): the `model:*` label sets the tier unless
+`--model` did (default `opus`), and the body's `spec-ref:` is read outside the
+human-only fence. The item's PR is `find-task-pr.sh`'s `pr` — the open one, else the
+merged one; a PR closed unmerged never is.
+
+**Decision check.** The item is blocked on decision `#d` when `find-blocking-decision.sh
+<R> --issue <n> [--pr <open pr>] [--spec-ref <ref>]` prints one — an open
+`type:decision` / `type:question` / `type:conflict` issue whose `blocks:` names the item,
+its open PR or its `spec-ref:` — else when a "blocked on #<d>" comment on the item names
+such an open issue (the lowest).
+
+**Entry decision — first match wins, keyed on GitHub state, never on board Status:**
+
+1. **Item `CLOSED`.** A merged PR → the PR phase on it (`pr-loop.sh start` on a merged PR
+   only verifies and completes the close-out). Otherwise → **`closed-unmerged`**.
+2. **Not `type:coding`** → **`not-coding`** (human-gated items are resolved with
+   `/kp-resolve-spec-decision`, epics through their children). A `type:coding` item
+   labelled `needs-contract` → **`skipped: needs-contract`**, whatever its PR state;
+   once the label is removed it is eligible again.
+3. **A `blocked-by:` blocker is not done** (`blocker-state.sh <R> <n>`, any entry with
+   `done: false`; a non-zero exit → **`milestone-gate-failed`**). One with
+   `laterMilestone: true` → **`stalled-cross-milestone <repo>#m`**, with the repair advice
+   `fix the edge: re-run /kp-sync-spec-tasks (it pulls the blocker forward into the
+   dependent's milestone), or edit the marker to point at the same-or-earlier-milestone
+   item the dependent actually needs` as a report line; otherwise
+   **`blocked-on-dependency <repo>#m`**. Never build on an unmerged dependency.
+4. **The decision check finds `#d`** (with the open PR, if any) →
+   **`blocked-on-decision #d`**. Never launch a child into a known impasse.
+5. **An earlier milestone still has open work** — `milestone-gate.sh --project
+   <owner/number> <R> <n>` (a non-zero exit → **`milestone-gate-failed`**); every
+   `crossEdges` entry is a `cross-edge:` report line, since an earlier-milestone item
+   blocked by a later one stalls both milestones. With `waitingOn` = `M<k>`, the audit
+   gate of `kp-gh-lib/NOTES.md` § *Milestone sequencing* → *Audit gate* applies first.
+   Its spec repo is `--spec-repo`, else `specRepo` in the checkout's
+   `.claude/spec-sync.json`, else this repo when the checkout holds spec docs
+   (`specGlobs`, else `docs/specs/**/*.md`, `specs/**/*.md`, `SPEC*.md`); none when one
+   is needed → **`audit: no spec repo`**. Otherwise the state file records `audit`
+   (`milestone`, `specRepo`, `round`, `lastAuditFiled`) and:
+   - **Round cap** — `auditRound` ≥ 6 with `lastAuditFiled` non-empty or `auditNeeded`:
+     `find-marker.sh <spec-repo> audit-close M<k> --state all`. An open match →
+     **`waiting-on-audit-close #d`**; none → **`audit-close-needed M<k>`**; only closed
+     ones (answered, its items still open) → **`waiting-on-milestone M<k>`**, the reason
+     naming the answered decision.
+   - **`auditNeeded`** → **`audit-needed M<k>`**.
+   - Otherwise → **`waiting-on-milestone M<k>`**, the reason listing `openEarlier`;
+     waiting needs no operator action, so it never notifies.
+
+   `audit-needed` and `audit-close-needed` are hand-offs to the calling skill, never its
+   final outcome: the script never launches `kp-audit-alignment` and never files an
+   item. `kp-do-gh-task-loop` §2 runs the audit round or files the audit-close decision
+   and calls `start` again.
+6. **An open or merged PR** → the PR phase on it, whatever the Status (after a denial the
+   item sits In progress while its PR is open). A merged, draft or otherwise
+   unadvanceable PR is `pr-loop.sh`'s to handle.
+7. **Otherwise** — Backlog, Ready, Blocked, In progress, In review or Done alike — the
+   build phase.
+
+**Build phase.** `run-child.sh --log <log-dir>/task-loop-<repo-name>-<n>-build.log --cwd
+<checkout> --model <tier> --timeout-min 600 -- "/kp-do-gh-task <n> --project
+<owner/number>"`; `kp-do-gh-task` resumes an existing worktree and branch idempotently.
+Each `--wait` polls it through `run-child.sh --wait`. When it is done, the capacity check
+runs before any GitHub read: a `capacity=` other than `none` → **`capacity-limit`**, its
+`reset=`, and the log's limit line (the one carrying the reset text, else the first
+naming a limit). Otherwise the outcome comes from GitHub state, never the log or the
+child's exit code (a `build:` report line records both): an item PR → the PR phase (a
+board Status other than `In review`, read with `item-id.sh`, is a report line); no PR and
+the decision check finds `#d` → **`blocked-on-decision #d`**; no PR otherwise →
+**`build-failed`**, naming the log.
+
+**PR phase.** `pr-loop.sh start <R> <pr> --project <owner/number> --model <tier>
+[--max-cycles <k>]` — the review ⇄ fix loop, its stop policy (`kp-do-gh-pr-loop`
+§ *Loop policy*), the merge and the close-out are `pr-loop.sh`'s. Its exit `0` (merged
+on entry, close-out only) → **`merged`**; `4` → its `outcome=` (**`pr-closed`** or
+**`pr-draft`**); `3` → each `--wait` re-issues `pr-loop.sh --wait`, whose report lines
+(cycle table, `close-out:`, `logs:`) are kept verbatim. A finished `--wait`: `5` →
+**`capacity-limit`** with its `reset=` and `limit:` line; `0` or `4` → the outcome from
+GitHub state, `item-outcome.sh <R> --pr <pr>`: **`merged`**,
+**`blocked-on-decision #<decision>`**, **`parked`** (with its `mergeStateStatus`),
+**`pr-closed`**, anything else or a non-zero exit → **`outcome-read-failed`**. An exit
+`1` is re-issued once; a second one, any other exit, or a failed `start` →
+**`pr-loop-failed`**. On `merged`, an `item state:` line shows whether the close-out
+closed the item.
+
+**Lock, notify, report.** Every terminal exit releases the lock it took (a failed
+release is a report line), then sends `send.sh "<one line>"` (`$KP_MSG_ME_SEND`, else
+`~/.claude/skills/kp-msg-me/scripts/send.sh`) for exactly **`blocked-on-dependency`**,
+**`stalled-cross-milestone`**, **`build-failed`** and **`pr-loop-failed`** — a failed
+send is a `notify failed:` line and never fails the run — then writes the state file and
+prints the report: `item: <R>#<n> "<title>"`, `project:`, `model: <tier> (<source>)`,
+the report lines (`lock:`, `entry:`, `build:`, `board:`, `cross-edge:`, `repair:`,
+`takeover=`, `pr-loop.sh`'s lines), `limit: <line>` on a capacity hit, and one line
+`outcome=<o> [reason='<r>'] [reset='<t>'] state=<file>`, `<o>` with its argument
+(`blocked-on-decision #30`). A capacity hit moves no Status and files nothing; the item
+and its PR stay as the child left them, and a re-run after the reset resumes from GitHub
+state.
+
+**State.** `<log-dir>/task-loop-<repo-name>-<n>.state.json` (default `${TMPDIR:-/tmp}`),
+written atomically; `start` overwrites it, since GitHub state, not the file, decides
+where the item stands. It holds the repo, item, project, workspace, checkout, tier, spec
+repo, phase (`entry`, `build`, `pr`, `done`), the report lines, the lock flag, the child
+or `pr-loop.sh` state, and once done `outcome`, `exitCode` and `reason`. `--wait` blocks
+up to `--wait-max-sec` (default 480) and prints `status: running state=<file>` while the
+run goes on; on a finished run it prints the report again.
+
+**`--dry-run`** takes no lock (it prints `run-lock.sh status` as a `lock:` line, adding
+`would stop: already-running` when held), launches nothing and writes no state file: it
+prints the entry decision and a `would launch:` line, then `outcome=dry-run`, the reason
+naming the decision.
+
+Exit: `0` merged or a dry-run plan · `3` still running · `4` any other named outcome ·
+`5` capacity-limit · `1` no named outcome reachable (an unexpected read or launch
+failure, or an unreadable or unwritable state file; a failed `start` releases the lock it
+took, a failed `--wait` leaves the state as it was) · `2` bad arguments, the wrong
+checkout, or a preamble guard or project failure. Siblings are found through
+`KP_GH_LIB_BIN` (default the script's own directory) and `send.sh` through
+`KP_MSG_ME_SEND`; the fixtures in `tests/task-loop/` replay every outcome against fakes
+offline with `kp-gh-lib/tests/task-loop/run.sh`.

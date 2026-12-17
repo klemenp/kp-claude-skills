@@ -106,6 +106,50 @@ run_case "(h) --tokens without __TOKENS__" 2 "" ''
 case_args=("${base_args[@]}" --body-file "$plain_body" --dedup-line "audit-unit milestone:M1")
 run_case "(i) malformed --dedup-line" 2 "" ''
 
+project_args=(--project o/1)
+board_calls="resolve-board o 1
+item-id 42
+graphql-add
+set-status PVTI_new opt_done"
+
+case_args=("${base_args[@]}" --body-file "$body" "${project_args[@]}")
+run_case "(j) --project, create path" 0 "ensure-labels type:audit
+issue-create
+issue-close 42
+$board_calls" "$created"
+
+case_args=("${base_args[@]}" --body-file "$plain_body" "${dedup_args[@]}" "${project_args[@]}")
+run_case "(k) --project, reused path" 0 "$dedup_calls
+issue-close 9
+resolve-board o 1
+item-id 9
+graphql-add
+set-status PVTI_new opt_done" "$reused" \
+  FAKE_FIND_audit_unit="$hit_open" FAKE_FIND_audit_accepted="$hit_open"
+
+case_args=("${base_args[@]}" --body-file "$body" "${project_args[@]}")
+run_case "(l) --project, already on board" 0 "ensure-labels type:audit
+issue-create
+issue-close 42
+resolve-board o 1
+item-id 42
+set-status PVTI_old opt_done" "$created" FAKE_ITEM_ID=PVTI_old
+
+for knob in FAKE_BOARD_FAIL FAKE_NO_DONE; do
+  run_case "(m) --project, board step fails ($knob)" 0 "ensure-labels type:audit
+issue-create
+issue-close 42
+resolve-board o 1" "$created" "$knob=1"
+  if grep -q 'file-audit: board add skipped — ' "$work/stderr"; then
+    check "(m) stderr says board add skipped ($knob)" ok
+  else
+    check "(m) stderr says board add skipped ($knob)" MISMATCH
+  fi
+done
+
+case_args=("${base_args[@]}" --body-file "$body" --project o/one)
+run_case "(n) bad --project" 2 "" ''
+
 echo
 echo "mismatches: $mismatches"
 exit $(( mismatches > 0 ? 1 : 0 ))

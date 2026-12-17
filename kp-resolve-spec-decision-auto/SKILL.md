@@ -107,13 +107,16 @@ output, bot comments and everything before the latest
 **not classified** with the message and move on to the next item. A decision comment is
 either:
 
-- **agent-decided:** the script's `agent` — this skill's own, or the creating skill's
+- **agent-decided:** the script's `agent` — this skill's own, `kp-fable-decide`'s
+  (the Fable model, when the operator ran it), or the creating skill's
   posted at filing on a creator-decided item (`~/.claude/skills/kp-gh-lib/NOTES.md`
   § *Human-gated item body* → *Confidence and creator-decided items*);
 - **a person's:** the script's `session` — a transcription of the operator's own words
   — or a `humanCandidates` entry that picks an outcome (`B`, `Option A — …`, `1B 2A`,
   "won't do", a sentence answer). A candidate that only discusses or asks is not a
-  decision.
+  decision. A Fable request never picks an outcome, and a Fable opinion comment
+  (`<!-- kp-fable-opinion -->`) is never an agent decision
+  (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Human-gated item body* → *Fable opinion*).
 
 The **latest decision comment** is the newest outcome-picking `humanCandidates` entry
 (every candidate postdates `agent` and `session`), else the one `latest` names.
@@ -124,6 +127,11 @@ Then, first match wins:
   decision the task loops raised (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Milestone
   sequencing* → *Audit gate*). Accepting a milestone's open findings is the operator's
   call, so outcome **left to the operator**: no subagent runs and nothing is posted.
+- **A pending Fable request** — the latest Fable request (NOTES § *Fable opinion*) has
+  no `fableOpinion` posted after it → the operator is weighing
+  the item, so outcome **left to the operator**; the report tells them to run
+  `/kp-resolve-spec-decision <n>` (on a research gate item,
+  `/kp-resolve-spec-research <research-n>`), which gives the opinion. Nothing is posted.
 - **Body carries `goal-ref:`** outside the human-only fence → a prior run's §4.0
   rewrote the item but stopped before its label swap. Swap it only —
   `gh issue edit <n> -R <target-repo> --remove-label type:decision --add-label
@@ -189,7 +197,8 @@ Grep and Glob.
    "## Options", the evidence inside <details>. Read the spec text its spec-ref:
    lines point to and the code, PRs and issues the details cite.
 2. Decide every question yourself. The "Recommendation" line is the raising agent's
-   opinion: weigh it, do not adopt it.
+   opinion, and a comment headed "Advisory opinion (Fable) — not a decision." is
+   another model's: weigh them, do not adopt them.
 3. An option is CLEARLY BEST only when the evidence you read shows it meets what the
    spec and the existing code already require, and every other option breaks a
    stated requirement, contradicts existing behaviour, or is worse at no benefit.
@@ -314,6 +323,7 @@ rewrite to one call.
 
    ## To resolve
    Reply "A" / "B" (or your own answer in a sentence), then run `/kp-resolve-spec-decision <n>`.
+   Not sure? Reply "Fable" first for an advisory second opinion from the Fable model; it never counts as your answer.
 
    <details><summary>Details for the resolving agent</summary>
 
@@ -391,8 +401,7 @@ replaces `status: running`; never `run_in_background` or `Monitor`:
 The script owns the detached launch, the exit sentinel (derived from the log) and the
 family's standard flag set — `bypassPermissions` among them, required: the resolver
 edits issues, branches, pushes, opens a PR and launches the pr-loop with no human
-present. `--timeout-min 480` kills a child that overruns eight hours; it ran unbounded
-before.
+present. `--timeout-min 480` kills a child that overruns eight hours.
 
 **Research gate item.** Launch `kp-resolve-spec-research` for `<research-n>` in place of
 the resolver. `--chrome` is how a headless child gets the Claude-in-Chrome tools its
@@ -500,7 +509,8 @@ then every item by outcome, with number and title:
   on;
 - **skipped** — the subagent's reason;
 - **left to the operator** — an audit-close decision, with `/kp-resolve-spec-decision
-  <n>` for the operator to run once they have answered it;
+  <n>` for the operator to run once they have answered it; or a pending Fable request,
+  with the command that gives the opinion;
 - **already answered** — with `/kp-resolve-spec-decision <n>` to run;
 - **no-decision** — the log path and the no-decision comment URL, with
   `/kp-resolve-spec-decision <n>` to run once the operator has replied there;

@@ -37,11 +37,13 @@ and the resolution-flow rationale. Read `spec-sync.example.json` for config shap
    path/glob is the spec source; `--repo <owner/name>` selects the target repository for created issues; `--project <number|owner/number|id>`
    selects the target GitHub Project (v2); `--dry-run` sets dry-run, which drafts and
    checks every new coding item (§4a) and creates nothing.
-2. **Spec source.** If a path/glob was given, use it. Else discover via, in order:
+2. **Spec source.** If a path/glob was given, use it. Else use config `specGlobs` (step 3)
+   when set, else discover via, in order:
    `docs/specs/**/*.md`, `specs/**/*.md`, `SPEC*.md`. If none match, print
    `NEW_ISSUES=0` and stop with a note that no specs were found.
 3. **Config.** If `.claude/spec-sync.json` exists in the working dir, read it for
-   `project`, `labels`/`typeLabels`, `epicMapping`, `requirementRepos` and `specRepo`. Otherwise use defaults
+   `project`, `targetRepo`, `specRepo`, `specGlobs`, `repoCodes`, `labels`/`typeLabels`,
+   `epicMapping` and `requirementRepos`. Otherwise use defaults
    (see example file). Never hardcode repo paths or assume project context — this
    skill is global and forked.
 4. **Target project (required).** Resolve the GitHub Project (v2) to attach every
@@ -510,7 +512,8 @@ re-run on an unchanged spec edits nothing.
      `@<sha>`.
    - `changed` — the section text differs. The pin is bumped, and `diff` holds the
      section diff.
-   - `missing` — the anchor or its file is gone. The pin keeps its old SHA.
+   - `missing` — the anchor or its file does not exist at one of the two commits; `detail`
+     says which. The pin keeps its old SHA.
 
    `goalDrift` lists each `serves:` goal of an item whose goal frame changed between its
    first pin's SHA and the synced SHA: `removed`, `non-goal` (now named under non-goals),
@@ -541,7 +544,7 @@ re-run on an unchanged spec edits nothing.
      which posts nothing when a comment already carries that line. The comment says:
      - for each `changed` pin, `section changed: <path>#<anchor> <old>..<new>`, with its
        `diff` inside `<details>`;
-     - for each `missing` pin, `anchor missing: <path>#<anchor> at <new>`;
+     - for each `missing` pin, `anchor missing: <detail>`;
      - each failed check's `FAIL` lines or gaps;
      - for each drifted goal, `goal changed: <old line> → <new line or removed>`.
    - **Dry-run** writes, labels and comments nothing. It prints each item's plan instead:

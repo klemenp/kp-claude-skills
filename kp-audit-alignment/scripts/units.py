@@ -2,6 +2,7 @@
 """Split a trace-matrix.sh output into kp-audit-alignment's units (its step 2).
 
 Usage: units.py <matrix.json> --clone <owner/repo>=<path> ... [--contract REQ-<AREA>-<nnn>]
+                [--max-files <n>]
 
 One unit per REQ area per owning repo. A unit's items are the covered items of its REQs
 (only that REQ's with --contract); its paths are the files those items' merged PRs changed
@@ -13,7 +14,7 @@ The matrix's `noSpecRef` items are not audited either.
 
 Prints one JSON object:
   {"units": [{"area", "repo", "sha", "cacheKey", "pathsHash", "reqs", "uncovered", "items",
-              "paths", "untraced"}],
+              "paths", "untraced", "parts": [{"key", "paths", "untraced", "pathsHash"}]}],
    "notAudited": {"paths": {"owner/repo": [...]}, "items": ["owner/repo#n", ...]}}
 `cacheKey` names the unit's cache file: the area, `<AREA>-M<n>` for a milestone unit, the
 REQ id for a contract unit — a unit holding fewer items must not reuse a wider unit's
@@ -21,7 +22,23 @@ description. `pathsHash` is the sha256 of the unit's sorted paths and untraced p
 cache is valid only for the path list it was built from, so a new `code:` line or untraced
 paths joining differently (an --area run joins more than an --all run) make it stale.
 
-Exit: 0 ok · 1 a git read failed · 2 bad arguments (an unknown --contract id included).
+`parts` splits a unit's files — the distinct paths in its `paths` and `untraced` — so no
+reconstruction reads more than --max-files <n> of them (default 40). A unit of at most `n`
+files, one with no files included, has one part: `key` the unit's `cacheKey`, `paths` and
+`untraced` sorted copies of the unit's lists, `pathsHash` the unit's own, so an existing
+cache file stays valid. A larger unit is partitioned deterministically: its files are
+grouped by `posixpath.dirname` (the root is the group ""), a path in both lists counted
+once as a `paths` file; the groups are taken in sorted order, files sorted within each,
+with one open part. A group of at most `n` files joins the open part when it fits, else
+the open part closes and the group opens a new one; a larger group first closes the open
+part (when it holds anything), then each full run of `n` files is a part of its own and
+the remainder opens the next part. The last open part closes at the end. Keys are
+`<cacheKey>.p1`, `<cacheKey>.p2`, … in creation order; each part's `paths` and `untraced`
+are its files split by origin, both sorted, and its `pathsHash` is the unit's formula on
+its own two lists. The unit-level `paths`, `untraced` and `pathsHash` do not change.
+
+Exit: 0 ok · 1 a git read failed · 2 bad arguments (an unknown --contract id included,
+or --max-files below 1).
 """
 from __future__ import annotations
 
@@ -34,6 +51,7 @@ import subprocess
 import sys
 
 GIT_TIMEOUT_SECONDS = 60
+DEFAULT_MAX_FILES = 40
 REQ_ID = re.compile(r"REQ-([A-Z]+)-\d{3}")
 
 
@@ -70,7 +88,53 @@ def shared_directories(path: str, other: str) -> int:
     return count
 
 
-def build_units(matrix: dict, clones: dict[str, str], contract: str | None) -> dict:
+def paths_hash(paths: list[str], untraced: list[str]) -> str:
+    path_list = "\n".join(sorted(paths)) + "\n--untraced--\n" + "\n".join(sorted(untraced))
+    return hashlib.sha256(path_list.encode()).hexdigest()
+
+
+def split_files(files: list[str], max_files: int) -> list[list[str]]:
+    """Partition sorted-by-directory files into runs of at most max_files (module docstring)."""
+    groups: dict[str, list[str]] = {}
+    for path in files:
+        groups.setdefault(posixpath.dirname(path), []).append(path)
+    closed: list[list[str]] = []
+    open_part: list[str] = []
+    for directory in sorted(groups):
+        group = sorted(groups[directory])
+        if len(group) <= max_files:
+            if len(open_part) + len(group) > max_files:
+                closed.append(open_part)
+                open_part = []
+            open_part = open_part + group
+            continue
+        if open_part:
+            closed.append(open_part)
+        full_runs = len(group) // max_files * max_files
+        closed.extend(group[start:start + max_files] for start in range(0, full_runs, max_files))
+        open_part = group[full_runs:]
+    if open_part:
+        closed.append(open_part)
+    return closed
+
+
+def unit_parts(unit: dict, max_files: int) -> list[dict]:
+    traced = set(unit["paths"])
+    files = traced | set(unit["untraced"])
+    if len(files) <= max_files:
+        return [{"key": unit["cacheKey"], "paths": sorted(unit["paths"]),
+                 "untraced": sorted(unit["untraced"]), "pathsHash": unit["pathsHash"]}]
+    parts = []
+    for index, part_files in enumerate(split_files(sorted(files), max_files), start=1):
+        paths = sorted(path for path in part_files if path in traced)
+        untraced = sorted(path for path in part_files if path not in traced)
+        parts.append({"key": f"{unit['cacheKey']}.p{index}", "paths": paths,
+                      "untraced": untraced, "pathsHash": paths_hash(paths, untraced)})
+    return parts
+
+
+def build_units(matrix: dict, clones: dict[str, str], contract: str | None,
+                max_files: int) -> dict:
     scope = matrix["scope"]
     covered, uncovered = matrix["covered"], matrix["uncovered"]
     if contract:
@@ -137,8 +201,8 @@ def build_units(matrix: dict, clones: dict[str, str], contract: str | None) -> d
                 best["untraced"].append(path)
 
     for unit in units:
-        path_list = "\n".join(unit["paths"]) + "\n--untraced--\n" + "\n".join(sorted(unit["untraced"]))
-        unit["pathsHash"] = hashlib.sha256(path_list.encode()).hexdigest()
+        unit["pathsHash"] = paths_hash(unit["paths"], unit["untraced"])
+        unit["parts"] = unit_parts(unit, max_files)
 
     return {"units": units,
             "notAudited": {"paths": not_audited, "items": matrix.get("noSpecRef", [])}}
@@ -149,7 +213,10 @@ def main() -> int:
     parser.add_argument("matrix")
     parser.add_argument("--clone", action="append", default=[], metavar="<owner/repo>=<path>")
     parser.add_argument("--contract")
+    parser.add_argument("--max-files", type=int, default=DEFAULT_MAX_FILES, metavar="<n>")
     args = parser.parse_args()
+    if args.max_files < 1:
+        fail(f"--max-files takes a whole number of at least 1, not {args.max_files}", 2)
     if args.contract and not REQ_ID.fullmatch(args.contract):
         fail(f"--contract takes a REQ-<AREA>-<nnn> id, not {args.contract}", 2)
     clones = {}
@@ -160,7 +227,7 @@ def main() -> int:
         clones[repo] = path
     with open(args.matrix, encoding="utf-8") as handle:
         matrix = json.load(handle)
-    print(json.dumps(build_units(matrix, clones, args.contract), indent=1))
+    print(json.dumps(build_units(matrix, clones, args.contract, args.max_files), indent=1))
     return 0
 
 

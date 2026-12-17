@@ -10,6 +10,7 @@ TYPE_LABELS = ("type:coding", "type:decision", "type:question", "type:conflict",
 KIND_ORDER = ("ambiguous", "item", "gated", "needs-contract")
 NEEDS_CONTRACT = "needs-contract"
 DEFAULT_MODEL = "opus (no model label)"
+DEFAULT_STATUS = "Ready"
 PROJECT = re.compile(r"([^/\s]+)/(\d+)")
 REPO = re.compile(r"[^/\s#]+/[^/\s#]+")
 ONLY_ENTRY = re.compile(r"(?:(?:([^/\s#]+)/)?([^/\s#]+))?#(\d+)|(\d+)")
@@ -61,9 +62,14 @@ def parse_args(argv):
     parser.add_argument("--repo")
     parser.add_argument("--only")
     parser.add_argument("--label")
-    parser.add_argument("--status", default="Ready")
+    parser.add_argument("--status")
+    parser.add_argument("--exclude-status")
     parser.add_argument("--from-file")
     args = parser.parse_args(argv)
+    if args.status is not None and args.exclude_status is not None:
+        raise UsageError("--status and --exclude-status are mutually exclusive")
+    if args.status is None and args.exclude_status is None:
+        args.status = DEFAULT_STATUS
     project = PROJECT.fullmatch(args.project)
     if not project:
         raise UsageError(f"not an <owner>/<number> project: {args.project!r}")
@@ -116,6 +122,13 @@ def sweep(args):
         raise GitHubError(f"board sweep ({owner_kind}) returned unexpected JSON: {error}") from error
 
 
+def status_selected(status, args):
+    """Whether a node's Status passes --status, or --exclude-status when that was given."""
+    if args.exclude_status is not None:
+        return status is not None and status != args.exclude_status
+    return status == args.status
+
+
 def survivor_ref(node, args):
     """`owner/name#n` for a node step 2 keeps, else None."""
     content = node.get("content") or {}
@@ -123,7 +136,9 @@ def survivor_ref(node, args):
         return None
     status = (node.get("fieldValueByName") or {}).get("name")
     labels = {label["name"] for label in content["labels"]["nodes"]}
-    if status != args.status or content["state"] != "OPEN" or not labels & set(TYPE_LABELS):
+    if not status_selected(status, args):
+        return None
+    if content["state"] != "OPEN" or not labels & set(TYPE_LABELS):
         return None
     repo = content["repository"]["nameWithOwner"]
     if args.repo is not None and repo != args.repo:
@@ -249,7 +264,8 @@ try:
 except UsageError as error:
     print(f"ready-sweep.sh: {error}", file=sys.stderr)
     print("usage: ready-sweep.sh --project <owner>/<number> [--repo <owner/name>]"
-          " [--only <#,#,…>] [--label <name>] [--status <name>] [--from-file <json>]",
+          " [--only <#,#,…>] [--label <name>] [--status <name> | --exclude-status <name>]"
+          " [--from-file <json>]",
           file=sys.stderr)
     sys.exit(2)
 try:

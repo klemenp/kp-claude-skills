@@ -2,6 +2,7 @@
 name: kp-decompose-gh-task
 description: Decompose one coarse GitHub coding item into smaller, independently shippable children — each a complete unit whose body follows the family's coding-item contract (the governing spec rules and ADR constraints carried down, narrowed to the slice, and checked by lint-item.py and a cold reader before filing) and a recommended-model label (model:opus/opus-xhigh/haiku) — using the spec docs and ADRs as input. Converts the parent to an epic, links children as sub-issues. Idempotent; manual-only.
 disable-model-invocation: true
+model: fable
 argument-hint: [item-number] [spec-path-or-glob ...] [--project <number|owner/number|id>] [--repo <owner/name>] [--dry-run]
 allowed-tools: Read, Grep, Glob, Write, Agent, Bash(gh issue:*), Bash(gh project:*), Bash(gh label:*), Bash(gh api:*), Bash(gh repo:*), Bash(git rev-parse:*), Bash(git log:*), Bash(git symbolic-ref:*), Bash(git -C:*), Bash(~/.claude/skills/kp-gh-lib/scripts/ensure-labels.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/repo-code.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/report-tokens.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-of.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-place.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/create-item.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/link-item.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/lint-item.py:*), Bash(~/.claude/skills/kp-gh-lib/scripts/read-context.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/fresh-checkout.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/find-marker.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/epic-convert.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/set-marker.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/body-parts.py:*), Bash(date:*), Bash(~/.claude/skills/kp-gh-lib/scripts/edge-check.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/preamble.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-gate.sh:*)
 ---
@@ -9,12 +10,12 @@ allowed-tools: Read, Grep, Glob, Write, Agent, Bash(gh issue:*), Bash(gh project
 # Decompose a GitHub backlog item
 
 Sits between `kp-sync-spec-tasks` (which mints coarse, one-per-spec-heading coding
-items) and `do_gh_task` (which implements one item as one PR). Takes **one** coarse
+items) and `kp-do-gh-task` (which implements one item as one PR). Takes **one** coarse
 `type:coding` issue plus the spec docs and the repo's ADRs, and splits it into
 several **smaller** children. Each child stays a *complete* unit of work — its own
 narrowed acceptance criteria, the cross-cutting gates that apply to it, shippable as
-a single `do_gh_task` PR — and is tagged with a **recommended model** so the operator
-(and `do_gh_task`) knows what to run it with.
+a single `kp-do-gh-task` PR — and is tagged with a **recommended model** so the operator
+(and `kp-do-gh-task`) knows what to run it with.
 
 Runs **inline (no fork)** on purpose: §9's `report-tokens.sh` reads the session's
 top-level transcript, which holds none of a forked skill's usage (see `kp-do-gh-task`).
@@ -43,8 +44,8 @@ run **recreate the monolithic coding item**. To prevent that without editing
   spec obligation. Sync then sees `type:coding` issues carrying the ref → skips; its
   epic-reuse rule reuses the existing epic carrying the ref → no duplicate epic.
 - Because siblings share the ref, **this skill dedups children on a `slice:<slug>`
-  marker**, not on `spec-ref`. (NOTES.md for the family already permits "one
-  `spec-ref` may map to several issues.")
+  marker**, not on `spec-ref`. (`kp-sync-spec-tasks/NOTES.md` already
+  permits one `spec-ref` to map to several issues.)
 
 Net: re-running this skill creates 0 children, and `kp-sync-spec-tasks --dry-run` stays
 `NEW_ISSUES=0`. No change to `kp-sync-spec-tasks` is required.
@@ -112,8 +113,8 @@ moment to the end of the run.
 4. **Resumability.** If the parent is already `type:epic` with `slice:` children,
    treat those existing slices as done; this run only adds **missing** slices and
    re-converges. Read the existing children
-   (`gh issue list -R <target-repo> --state all --search "parent:#<n>"`, or the
-   sub-issue list) so §6 dedup sees them.
+   (`~/.claude/skills/kp-gh-lib/scripts/find-marker.sh <target-repo> parent '#<n>' --state all`,
+   or the sub-issue list) so §6 dedup sees them.
 
 ## 2. Read the decomposition inputs
 
@@ -455,6 +456,6 @@ never let it block or fail the deliverable.
   slice's, never a bare pointer to the parent's spec.
 - **No working-tree edits.** This skill only creates/edits GitHub issues and labels
   and adds board items (its drafts go to `/tmp`) — no worktree, no spec edits, no implementation. Implementation
-  is `do_gh_task`'s job; spec changes are `kp-resolve-spec-decision`'s.
+  is `kp-do-gh-task`'s job; spec changes are `kp-resolve-spec-decision`'s.
 - **ADRs are constraints, not requirements** — they shape how slices are built, never
   spawn their own items.

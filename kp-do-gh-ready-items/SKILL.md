@@ -1,6 +1,6 @@
 ---
 name: kp-do-gh-ready-items
-description: Drive every Ready coding item on the shared cross-repo board to merged, unattended, re-sweeping every ~15 min while work is pending (ends when nothing is pending or after --idle-max hours without a launch), skipping and reporting any labelled needs-contract. It first resolves every answered Ready type:decision / type:question item in one batched headless /kp-resolve-spec-decision child, skips other human-gated items, then runs the coding items one stream per repo, concurrent across repos, each in milestone and dependency order, nothing launching while an earlier milestone has open work or awaits its kp-audit-alignment round, each item a headless kp-do-gh-task-loop in its repo's checkout that builds it (kp-do-gh-task) and hands its PR to kp-do-gh-pr-loop, and records its outcome from GitHub. Pings the operator via kp-msg-me for an unblock no filed decision announced, once when it waits on unanswered decisions, and when the pass ends; never for a merge. Owns no build or review logic. Manual-only.
+description: Drive every Ready coding item on the shared cross-repo board to merged, unattended, re-sweeping every ~15 min while work is pending (ends when nothing is pending or after --idle-max hours without a launch), skipping and reporting any labelled needs-contract. It first resolves every answered Ready type:decision / type:question item in one batched headless /kp-resolve-spec-decision child, skips other human-gated items, then runs the coding items one stream per repo, concurrent across repos, each in milestone and dependency order, nothing launching while an earlier milestone has open work or awaits its kp-audit-alignment round, each item one task-loop.sh run from its repo's checkout that builds it (headless kp-do-gh-task) and runs its review/fix loop (pr-loop.sh); records its outcome, read from GitHub. Pings the operator via kp-msg-me for an unblock no filed decision announced, once when it waits on unanswered decisions, and when the pass ends; never for a merge. Owns no build or review logic. Manual-only.
 disable-model-invocation: true
 argument-hint: [--project <number|owner/number|id>] [--repo <owner/name>] [--only <#,#,…>] [--order <#,#,…>] [--label <name>] [--limit <k>] [--max-fix-cycles <k>] [--spec-repo <owner/repo>] [--idle-max <hours>] [--dry-run]
 allowed-tools: Read, Grep, Glob, Bash
@@ -9,10 +9,11 @@ model: sonnet
 
 # Drive every Ready coding item to merged
 
-Orchestrator for the `kp-*` GitHub family. `kp-do-gh-task-loop` owns the lifecycle of
-one issue — it builds it with `kp-do-gh-task` (build → PR → **In review**) and hands the
-PR to `kp-do-gh-pr-loop` (the `kp-review-gh-pr` ⇄ `kp-fix-pr` loop → squash-merge →
-**Done**, or a blocking decision issue when the loop stops converging). This skill
+Orchestrator for the `kp-*` GitHub family. `kp-gh-lib/scripts/task-loop.sh` — the run
+`kp-do-gh-task-loop` drives — owns the lifecycle of one issue: it builds it with a
+headless `kp-do-gh-task` (build → PR → **In review**) and hands the PR to `pr-loop.sh`
+(the `kp-review-gh-pr` ⇄ `kp-fix-pr` loop → squash-merge → **Done**, or a blocking
+decision issue when the loop stops converging). This skill
 **walks the whole backlog**: it picks every coding item the operator has marked
 **Ready** on the board and drives each one all the way to merged, in dependency
 order, unattended. It works in **rounds** (§3.3): once a round's list is done it sweeps
@@ -24,20 +25,20 @@ family's shared-board convention: `[REPO-CODE]` title prefix + `repo:*` label), 
 the selected items may live in **different repos** — each item is driven from its
 own repo's local checkout.
 
-It **composes** that skill and **owns no implementation or review logic of its own.**
+It **composes** that script and **owns no implementation or review logic of its own.**
 Every code change, board transition, comment, and token report is made by a child
 skill in its own **fresh headless `claude -p` session** — this skill only selects,
-orders, launches one `kp-do-gh-task-loop` per item, and reads GitHub state to record
-the outcome. Because every phase below it runs in a genuinely fresh context at the
-model its `model:*` label names, the backlog is processed exactly as if the operator
-had typed `/kp-do-gh-task-loop <n>` by hand for each item — one stream per repo, at most
-one `kp-do-gh-task-loop` child per repo at a time, the streams running concurrently
-across repos (§3).
+orders, starts one `task-loop.sh` run per item, and records the outcome the script
+reads from GitHub state. Because every phase below it runs in a genuinely fresh context
+at the model its `model:*` label names, the backlog is processed exactly as if the
+operator had typed `/kp-do-gh-task-loop <n>` by hand for each item, without a session
+per item in between — one stream per repo, at most one `task-loop.sh` run per repo at a
+time, the streams running concurrently across repos (§3).
 
-Runs **inline (no fork)** like its siblings. It blocks on its own children with
-foreground `--wait` calls (§3), never `run_in_background` or `Monitor`, and reads each
-child's usage-limit line through `run-child.sh` (§3.0), which a fork has not been probed
-to print. Its §1 board sweep is one `ready-sweep.sh` call whose output is only the
+Runs **inline (no fork)** like its siblings. It blocks on its runs and children with
+foreground `--wait` calls (§3), never `run_in_background` or `Monitor`, and reads a
+usage-limit hit from `task-loop.sh`'s exit `5` or a child's `run-child.sh` result line
+(§3.0), which a fork has not been probed to print. Its §1 board sweep is one `ready-sweep.sh` call whose output is only the
 selected items' lines, so no board JSON or issue body reaches this context.
 
 **Goal (success criteria):** every selected Ready coding item has been driven
@@ -46,10 +47,10 @@ through **build → PR loop** to a terminal outcome — **merged** (board Done),
 failed, the PR loop parked or raised a decision issue, PR closed, deferred on an
 unmerged dependency, or deferred while an earlier milestone has open work), or
 **stopped on a Claude usage limit** (`capacity-limit`, §3.0 — which ends the pass) —
-processed as one stream per repo — at most one `kp-do-gh-task-loop` child per repo at a
+processed as one stream per repo — at most one `task-loop.sh` run per repo at a
 time, the streams running concurrently, each stream in milestone and dependency order —
-one `kp-do-gh-task-loop` session per item, round after round — a round that launches no
-child ends the pass only when nothing is pending (§3.3), and otherwise the pass waits
+one `task-loop.sh` run per item, round after round — a round that launches nothing
+ends the pass only when nothing is pending (§3.3), and otherwise the pass waits
 and sweeps again (§3.4) until `--idle-max` hours pass without a launch — and one
 **final summary table** printed for the whole pass.
 
@@ -82,16 +83,16 @@ in the §4 table:
 - **Wait-mode ping.** The first time in a pass that §3.4 is entered with a non-empty
   pending (a) list (§3.3), send one `send.sh` line naming each `<repo>#d` in it, e.g.
   `Shop board: ready-items waiting on 2 unanswered decisions — shop-api #120, shop-app #41; sweeping every 15 min until <idle-max deadline>`.
-  The deadline is the time of the pass's last child launch (or the pass start if none)
+  The deadline is the time of the pass's last launch (or the pass start if none)
   plus `--idle-max`, as of the ping, printed `YYYY-MM-DD HH:MM UTC`. Compute it with
   exactly this command, writing the last-launch epoch seconds §3.4 records and the
   `--idle-max` value in as literal numbers (never `date -d` / `date -r`, which differ
   between GNU and BSD):
   `python3 -c 'import sys; from datetime import datetime, timezone; print(datetime.fromtimestamp(int(sys.argv[1]) + round(float(sys.argv[2]) * 3600), timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))' <last-launch epoch> <idle-max>`.
   It is sent at most once per pass, even if later waits list other items.
-- **No per-item message for a §3 outcome.** `kp-do-gh-task-loop` pings its own
-  build-side stops (dependency, failed build), and the task-loop's and pr-loop's
-  wrap-ups are dropped because they run headless, so each item is messaged at most once.
+- **No per-item message for a §3 outcome.** `task-loop.sh` pings its own stops
+  (dependency, stalling cross-milestone edge, failed build, failed PR loop) and sends no
+  wrap-up, so each item is messaged at most once.
 - **Session wrap-up:** §4 ends with one line through
   `send.sh --session-end "<one-line message>"` — the pass's "done" message.
 - **A failed send is not fatal.** If the script exits non-zero (e.g. exit `3` =
@@ -113,8 +114,8 @@ in the §4 table:
    - `--label <name>` — extra filter on the selected issues (e.g. a milestone/area label).
    - `--limit <k>` — launch at most `k` items (§3.1) across the whole pass, every
      round counted (§3.3).
-   - `--max-fix-cycles <k>` — kept for compatibility: forwarded to `kp-do-gh-task-loop`
-     as `--max-cycles <k>` (§3.1), which passes it on to `kp-do-gh-pr-loop`. When
+   - `--max-fix-cycles <k>` — kept for compatibility: forwarded to `task-loop.sh start`
+     as `--max-cycles <k>` (§3.1), which passes it on to `pr-loop.sh`. When
      absent, nothing is forwarded and the pr-loop's own default applies; see its loop
      policy for the meaning and default.
    - `--spec-repo <owner/repo>` — the spec repo an earlier milestone's audit runs
@@ -122,7 +123,7 @@ in the §4 table:
      sequencing* → *Audit gate*.
    - `--idle-max <hours>` — default `12`; a positive number, decimals allowed (e.g.
      `0.5`). Anything else stops the run with a clear message before §0.2. The pass ends
-     once that many hours pass with no child launched (§3.4).
+     once that many hours pass with nothing launched (§3.4).
    - `--dry-run` — plan and print the ordered run list, execute nothing. The pass is one
      round, since it launches nothing (§3.3). It never enters wait mode, and its §4
      report prints the pending decision §3.3 would make (`would wait: <pending lines>` or
@@ -230,7 +231,11 @@ ambiguous <--only number> | <the repos it matches>
 For each `check:<fallback>` line, run `~/.claude/skills/kp-gh-lib/scripts/decision-state.sh
 <R> <n>` and set field 4 to **`answered-person`** when any `humanCandidates` entry picks an
 outcome as `kp-resolve-spec-decision-auto` §2 defines it, else to `<fallback>`, before
-step 6. The script never makes that judgment.
+step 6 — except that a pending Fable request (`~/.claude/skills/kp-gh-lib/NOTES.md`
+§ *Human-gated item body* → *Fable opinion*: the latest Fable request has no
+`fableOpinion` posted after it) sets it to **`unanswered`**, so no resolver runs over it.
+A Fable request never picks an outcome, and a `<!-- kp-fable-opinion -->` comment is
+never an agent decision (NOTES § *Fable opinion*). The script never makes that judgment.
 
 An `ambiguous` line stops the run and asks, per §0.1. In a later round (§3.3), first drop
 every returned line whose item is in the pass's **driven set**, except the line of an item
@@ -240,7 +245,7 @@ remaining lines.
 1. **Sweep the board — 3 points, ~62 KB.** `ready-sweep.sh` pages one narrow GraphQL
    selection (Status, issue number, repo, state, labels), retrying once as an
    organization on a user-login miss; never `gh project item-list`, which would cost 305
-   points and 582 KB here because it returns every field value of every item.
+   points and 582 KB on a 254-item board because it returns every field value of every item.
 2. **Filter on the sweep's own fields first**, before any per-issue call: it keeps OPEN
    issues in **Ready** (or the `--status` option) carrying `type:coding` or a human-gated
    type, so the join below runs
@@ -370,7 +375,7 @@ remaining lines.
      <repo>#m (unmerged)"**, **→ notify** (the operator must land `#m` to unblock it),
      and skip it this pass.
 
-   Never build on an unmerged dependency (global §10). (A `#m` that *is* in
+   Never build on an unmerged dependency. (A `#m` that *is* in
    this run's set is handled by the topological order — it runs and merges first —
    unless it is a later-milestone blocker, which §2.3 step 3 treats as a cross edge.)
 3. **Milestone gate.** Milestones run strictly in order, per
@@ -430,45 +435,45 @@ remaining lines.
 
 ## 3. Per-repo streams (concurrent across repos)
 
-Run the §2 streams with **at most one `kp-do-gh-task-loop` child per repo** in flight,
+Run the §2 streams with **at most one `task-loop.sh` run per repo** in flight,
 the streams concurrent across repos. For each item `#n` (repo `R`, checkout
-`<workspace>/<repo-name>` from §1.7) with model alias `M`, the child's log `<log>` is
-`<scratchpad>/do-<repo-name>-<n>.log` (use the session scratchpad dir). Write it out as a
-literal path in every call — a shell variable set in one `Bash` call is gone in the next.
-**The child session runs from the item's checkout** — `kp-do-gh-task-loop` resolves its
-repo from the working directory, so `--cwd` is what routes the run to the right repo. Each
-child has its own log and `--cwd`, launched exactly as §3.1 shows; nothing else about the
-launch changes. The scheduling loop:
+`<workspace>/<repo-name>` from §1.7) with model alias `M`, the run's state file
+`<state>` is `<scratchpad>/task-loop-<repo-name>-<n>.state.json` (use the session
+scratchpad dir as `--log-dir`; the `status: running` and `outcome=` lines print it too).
+Write it out as a literal path in every call — a shell variable set in one `Bash` call is
+gone in the next. **`task-loop.sh start` runs from the item's checkout** — it resolves its
+checkout from the working directory and refuses another repo's, so the `cd` is what
+routes the run to the right repo. Each run has its own state file, started exactly as
+§3.1 shows. The scheduling loop:
 
-1. **Launch step.** For every repo whose stream has no child in flight, take the stream's
+1. **Launch step.** For every repo whose stream has no run in flight, take the stream's
    head item — never an item behind it, since items within a repo keep their order — and
    launch it per §3.1 when it is launchable; otherwise the head waits and that stream
    launches nothing this step. The head is launchable when:
    - (a) no `blocked-by:` blocker of it that is in this run's set is still queued or in
-     flight in any stream, including **another repo's stream** — a blocker whose child
-     has finished, whatever its outcome, no longer holds it (the task-loop refuses an
-     unmerged one, as it always has). Edges among items §2.1 reported as a cycle never
+     flight in any stream, including **another repo's stream** — a blocker whose run
+     has finished, whatever its outcome, no longer holds it (`task-loop.sh` refuses an
+     unmerged one). Edges among items §2.1 reported as a cycle never
      hold a launch, so the best-effort cycle order cannot deadlock; and
    - (b) the **Milestone gate at launch** below lets it through.
 
    A head the gate defers (`waiting-on-milestone M<k>`, `waiting-on-audit-close #d`,
    `milestone-gate-failed`, `audit: no spec repo`) takes that outcome and leaves its
    stream, and the stream's next item becomes the head.
-2. **Wait step.** While two or more children are in flight, wait on each in turn, in
+2. **Wait step.** While two or more runs are in flight, wait on each in turn, in
    launch order, with
-   `~/.claude/skills/kp-gh-lib/scripts/run-child.sh --wait "<log>" --wait-max-sec 120` as
-   an ordinary foreground `Bash` call (`timeout: 540000`) — one call per child, never two
-   waits in one call. While exactly one child is in flight, use the plain
-   `--wait "<log>"` (default 480 s), re-issued until its result line replaces
-   `status: running`, exactly as `kp-do-gh-task-loop` "Child sessions" does. The first
-   wait that returns a result line collects that child: run the §3.0 capacity check, then
-   §3.2, then go back to the launch step — so the finished child's repo launches its next
-   item, and the other repos' waiting heads are re-checked too, since the finished child
-   may have freed them. A `status: running` moves on to the next in-flight child.
-3. **Round end.** The round ends only when every stream is empty and no child is in
+   `~/.claude/skills/kp-gh-lib/scripts/task-loop.sh --wait "<state>" --wait-max-sec 120`
+   as an ordinary foreground `Bash` call (`timeout: 540000`) — one call per run, never
+   two waits in one call. While exactly one run is in flight, use the plain
+   `--wait "<state>"` (default 480 s), re-issued while it exits `3`. Exit `3`
+   (`status: running`) moves on to the next in-flight run; any other exit collects that
+   run: run the §3.0 capacity check, then §3.2, then go back to the launch step — so the
+   finished run's repo launches its next item, and the other repos' waiting heads are
+   re-checked too, since the finished run may have freed them.
+3. **Round end.** The round ends only when every stream is empty and no run is in
    flight; only then does §3.3 run.
 
-**Never end the turn while a child is still running**, and never reach for
+**Never end the turn while a run is still in flight**, and never reach for
 `run_in_background` or `Monitor` (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Waiting in a
 headless session*).
 
@@ -483,9 +488,9 @@ code repo and root:
   **audit pending** together with this head's `R` and `<workspace>/<repo-name>` (the
   first head recorded for a milestone wins — still once per milestone), and the head's outcome is `waiting-on-milestone M<k>` with "audit needed".
   A head the gate defers leaves its stream for this round by design, even when the work
-  holding the gate is another repo's child still in flight; the next round re-selects it.
-  The audit round itself runs at the round boundary (§3.3), once no `kp-do-gh-task-loop`
-  child is in flight — still at most once per milestone per pass;
+  holding the gate is another repo's run still in flight; the next round re-selects it.
+  The audit round itself runs at the round boundary (§3.3), once no `task-loop.sh`
+  run is in flight — still at most once per milestone per pass;
 - `audit: no spec repo` when §0 resolves none.
 
 If `waitingOn` is still set after that, the outcome is **`waiting-on-milestone M<k>`**;
@@ -496,98 +501,113 @@ audit-close decision pings when `create-item.sh` files it).
 ### 3.0 Capacity check
 
 A headless child started after the Claude usage limit is hit prints one line and exits
-without touching GitHub — which the state reads below cannot tell from a failed build
-or a parked PR. So **after the `--wait` result line arrives and before classifying the
-outcome**, read its `capacity=` field (`none` | `session-limit` | `weekly-limit`, with
-`reset='<time>'` when the CLI named one), as `kp-do-gh-task-loop` "Child sessions" reads
-it. The limit can stop the task-loop itself or any child below it, whose limit line
-`kp-do-gh-task-loop` §4 quotes in its output, so the field catches all of them; anything
-but `capacity=none` is a hit.
+without touching GitHub — which a GitHub state read cannot tell from a failed build
+or a parked PR. So **as soon as a run or child is collected and before classifying the
+outcome**, check for a hit; how depends on the launcher:
+
+- **A `task-loop.sh` run** (§3.1) — its exit `5` from `--wait`, with the
+  `reset='<time>'` and `limit:` line it printed. The script reads the limit for its build
+  child and every child `pr-loop.sh` launched below it, so exit `5` catches all of them.
+- **A §1.8 resolve or §3.3 audit child**, launched with `run-child.sh` — its result
+  line's `capacity=` field (`none` | `session-limit` | `weekly-limit`, with
+  `reset='<time>'` when the CLI named one); anything but `capacity=none` is a hit.
 
 On a hit the item's outcome is **`capacity-limit`** — not a build failure, and not a
 park for a human:
 
 - **no** decision issue, **no** board move — the item and its PR stay exactly as the
-  child left them, and a later pass resumes through the children's own idempotency;
+  child left them, and a later pass resumes through the runs' and children's own
+  idempotency;
 - **end the pass** — the limit is account-wide, so every later child would hit it too.
   Launch nothing more and record every item still queued in every stream
-  `not-attempted`. Then collect every child still in flight with the same in-turn
+  `not-attempted`. Then collect every run still in flight with the same in-turn
   waits (§3 step 2), classifying each through §3.0 and §3.2, and only then go to §4.
-  Never kill a child, never end the turn while one runs, and never retry a launch or
-  wait for the limit to reset;
+  Never kill a run or child, never end the turn while one runs, and never retry a launch
+  or wait for the limit to reset;
 - **no message of its own:** the §4 wrap-up names the repo, the item/PR and the reset
-  time. The children send nothing for it either — their wrap-ups are dropped because
-  they run headless.
+  time. `task-loop.sh` sends nothing for it either, and the children's wrap-ups are
+  dropped because they run headless.
 
 ### 3.1 Drive the item
 
 **Item lock first.** Run
 `~/.claude/skills/kp-gh-lib/scripts/run-lock.sh status --workspace <workspace> <repo-name>-<n>`
 (§0.2's workspace root; `kp-gh-lib/SKILL.md` § *`run-lock.sh`*). On `held`,
-another run is driving the item (`kp-do-gh-task-loop` §0.4): launch nothing for it,
+another run is driving the item (the lock `task-loop.sh start` takes): launch nothing for it,
 record outcome **`already-running (pid <pid>)`**, add it to the driven set and move on.
 A non-zero exit → `outcome-read-failed` with the script's stderr; the item is not
-launched. On `--dry-run`, which launches nothing, §3.1 and §3.2 make no `status` read.
+launched. On `--dry-run`, which launches nothing, §3.1 makes no `status` read.
 
-Otherwise launch one fresh headless `kp-do-gh-task-loop` session from the item's checkout:
+Otherwise start one `task-loop.sh` run from the item's checkout — one foreground `Bash`
+call (`timeout: 540000`):
 
 ```bash
-~/.claude/skills/kp-gh-lib/scripts/run-child.sh --log "<log>" --cwd <workspace>/<repo-name> --timeout-min 600 \
-  -- "/kp-do-gh-task-loop <n> --project <project> --model M"
-~/.claude/skills/kp-gh-lib/scripts/run-child.sh --wait "<log>"
+cd <workspace>/<repo-name> && ~/.claude/skills/kp-gh-lib/scripts/task-loop.sh start <R> <n> \
+  --project <project> --model M [--max-cycles <k>] --log-dir <scratchpad>
 ```
 
-The model stays inside the prompt — it is the task-loop's `--model`, which it passes on
-to its children — so `run-child.sh` gets no `--model`. `--timeout-min 600` because one
-task-loop covers a build plus a whole PR loop. `run-child.sh` passes
-`--permission-mode bypassPermissions`, which is required: the runs below it do git / `gh` / worktree / push
-writes with no human present. Append `--max-cycles <k>` inside the prompt only when the
-operator passed `--max-fix-cycles <k>` (§0.1); otherwise forward nothing, so the
-pr-loop's own default applies. Add the item to the pass's **driven set** at launch.
-This is the **only** child §3.1 launches — never a `kp-do-gh-task`, `kp-do-gh-pr-loop`,
-`kp-review-gh-pr`, or `kp-fix-pr` session directly. Which phase the item needs, and when its review ⇄ fix loop stops, are the
-task-loop's and the pr-loop's calls.
+`M` is the item's tier, effort suffix included; the script passes it to every child it
+launches. Append `--max-cycles <k>` only when the operator passed `--max-fix-cycles <k>`
+(§0.1); otherwise forward nothing, so the pr-loop's own default applies. The script
+takes the item lock for this session, starts the build child or `pr-loop.sh` and
+returns (`kp-gh-lib/SKILL.md` § *`task-loop.sh`*): exit `3` means the run is in
+flight, waited on in §3 step 2; any other exit is already terminal — an entry refusal
+or a close-out — and is collected at once through
+§3.0 and §3.2. Its children run through `run-child.sh`, which passes
+`--permission-mode bypassPermissions`, required because they do git / `gh` / worktree /
+push writes with no human present. Add the item to the pass's **driven set** at launch.
+This is the **only** thing §3.1 launches — never a `kp-do-gh-task-loop`,
+`kp-do-gh-task`, `kp-do-gh-pr-loop`, `kp-review-gh-pr`, or `kp-fix-pr` session
+directly. Which phase the item needs, and when its review ⇄ fix loop stops, are
+`task-loop.sh`'s and `pr-loop.sh`'s calls.
 
 ### 3.2 Outcome
 
-After the `--wait` result line arrives, run the **§3.0 capacity check**, then **detect the outcome from
-GitHub state, not the log** — never the child's stdout. First run the same §3.1
-`run-lock.sh status`. On `held`, the outcome is **`already-running (pid <pid>)`**
-whatever `item-outcome.sh` would say — the task-loop refused to run, which leaves no
-GitHub trace, so `item-outcome.sh` alone would report `build-failed` — and
-`item-outcome.sh` is not called. A different run that took the item's lock after this
-pass's own child finished is reported the same way, on purpose: another run is now
-driving the item. A non-zero `status` exit → `outcome-read-failed` with the script's
-stderr. Otherwise run
-`~/.claude/skills/kp-gh-lib/scripts/item-outcome.sh <R> --issue <n> --project
-<owner>/<number>` (`kp-gh-lib/SKILL.md` § *`item-outcome.sh`* holds the
-first-match ladder; PR numbers are repo-scoped — `<pr>` only means something inside `R`)
-and record its `outcome=`, with the `pr=`, `decision=`, `blocker=`, `milestone=` and
-`mergeStateStatus=` it reports:
+Once a run is collected, run the **§3.0 capacity check**, then take the item's outcome
+from **`task-loop.sh`'s own result**: the last exit and the `outcome=<o>
+[reason='<r>'] [reset='<t>'] state=<file>` line it printed. The script reads that
+outcome from GitHub state — issue, PR, `blocked-by:` blockers, open decisions — never
+from a child's log or exit code, so this skill makes no state read of its own for it.
+By exit:
 
-- `merged` → `merged`. Also record the item's state (`gh issue view <n> -R <R> --json
-  state`) so the table shows the close-out landed.
-- `needs-contract` → `skipped: needs-contract` (labelled after the sweep;
-  `kp-do-gh-task-loop` §1.4 step 2 refused it whatever its PR state).
-- `blocked-on-decision` → `blocked-on-decision #<decision>`.
-- `waiting-on-milestone` → `waiting-on-milestone <milestone>` (the task-loop's own gate
-  held it).
-- `stalled-cross-milestone` / `blocked-on-dependency` → that outcome with `<blocker>`.
-- `parked` → `parked`, with `mergeStateStatus` and the `<log>` path.
-- `pr-closed` → `pr-closed`.
-- `build-failed` → `build-failed`, with the `<log>` path.
-- A non-zero exit → `outcome-read-failed`, with the script's stderr; the stream moves on.
+- **`0`** → `merged`, with the report's `item state:` line so the table shows the
+  close-out landed.
+- **`5`** → `capacity-limit` (§3.0).
+- **`4`** → the `outcome=` value, argument included:
+  - `audit-needed M<k>` or `audit-close-needed M<k>` — the script's hand-offs, never a
+    final outcome. Record the milestone as **audit pending** with `R` and
+    `<workspace>/<repo-name>`, exactly as the **Milestone gate at launch** does (the
+    first head recorded for a milestone wins), so §3.3 step 0 applies the Audit gate at
+    the round boundary — its round cap files the audit-close decision. The item's
+    outcome is `waiting-on-milestone M<k>` with "audit needed" (or "audit-close
+    needed"), so the next round re-selects it.
+  - `already-running` → `already-running (pid <pid>)`, the holder its report names.
+  - `build-failed` → `build-failed`, with the build log the report names; `parked` →
+    `parked`, with its `mergeStateStatus`.
+  - Any other — `blocked-on-decision #<d>`, `blocked-on-dependency <repo>#m`,
+    `stalled-cross-milestone <repo>#m`, `waiting-on-milestone M<k>`,
+    `waiting-on-audit-close #d`, `audit: no spec repo`, `milestone-gate-failed`,
+    `skipped: needs-contract`, `pr-closed`, `pr-draft`, `pr-loop-failed`,
+    `closed-unmerged`, `not-coding`, `outcome-read-failed`, `lock-failed` → that
+    outcome as printed, with its `reason=`.
+- **`1`** after a `--wait` — the state file is unchanged, the lock still held and the
+  run's children may still be live: re-issue `--wait` once, as `kp-do-gh-task-loop`
+  does, and collect its exit as this run's. A second `--wait` exit `1` →
+  `outcome-read-failed`, with the script's stderr; release the lock with
+  `~/.claude/skills/kp-gh-lib/scripts/run-lock.sh release --workspace <workspace>
+  <repo-name>-<n>`, and the stream moves on.
+- **`1`** after `start`, or **`2`** → `outcome-read-failed`, with the script's stderr;
+  the stream moves on (a `start` exit `1` released any lock it took, and exit `2` took
+  none).
 
 `already-running` is never counted as `build-failed` or parked, is not tagged
 **→ notify**, and is not re-launchable under §3.3 step 3 (only `blocked-on-decision`
 is), so the item is not launched again in this pass.
 
-A **non-zero child exit code is recorded but is not itself the outcome** — GitHub state
-is; a child that crashed after merging still counts as `merged`. None of these outcomes
-is tagged **→ notify** — a stop that needs the operator was already messaged by the
-task-loop or by the filing of its decision (see "Operator notifications"; a
-creator-decided decision sent nothing at filing, which is why §1.8 pings on its failed
-resolve). Return to the §3 launch step whatever the outcome, except
+None of these outcomes is tagged **→ notify** — a stop that needs the operator was
+already messaged by `task-loop.sh` or by the filing of its decision (see "Operator
+notifications"; a creator-decided decision sent nothing at filing, which is why §1.8
+pings on its failed resolve). Return to the §3 launch step whatever the outcome, except
 `capacity-limit`, which ends the pass (§3.0); when the round ends (§3 step 3), go to
 §3.3 *Next round*.
 
@@ -599,10 +619,10 @@ orchestrator **does not** duplicate per-child reporting.
 The board moves while a round runs — a merge moves its dependents to Ready
 (`unblock-dependents.sh`), a resolve or an audit files new items, the operator marks more
 Ready — so the pass does not end with its first list. It keeps a **driven set**: every
-item it launched a child for, in §1.8 or §3.1, keyed `owner/name#n`.
-§1.8 decision resolves and audit rounds never run while a `kp-do-gh-task-loop` child is in flight.
-The next round's §1.8 resolves run, as always, before §2 and so before any task-loop
-launches, and audit rounds run here. After the round ends (no `kp-do-gh-task-loop` child
+item it launched a child or `task-loop.sh` run for, in §1.8 or §3.1, keyed `owner/name#n`.
+§1.8 decision resolves and audit rounds never run while a `task-loop.sh` run is in flight.
+The next round's §1.8 resolves run, as always, before §2 and so before any `task-loop.sh`
+launches, and audit rounds run here. After the round ends (no `task-loop.sh` run
 is in flight):
 
 0. **Run the audit pending rounds.** For each milestone §3 recorded as **audit
@@ -615,20 +635,20 @@ is in flight):
    (→ notify); a usage-limit hit is `capacity-limit` and ends the pass (§3.0). The items
    it held were recorded `waiting-on-milestone M<k>` and are re-selected by the next
    round. An audit round run here counts as a launch for step 2's "this round launched
-   no child" test.
+   nothing" test.
 1. **Stop and go to §4** when §3.1 has launched `--limit <k>` items across the pass, or
-   on a `--dry-run` round. `--limit <k>` counts task-loop launches across all streams:
-   once the k-th has launched, nothing more launches, the children still in flight are
+   on a `--dry-run` round. `--limit <k>` counts `task-loop.sh` launches across all streams:
+   once the k-th has launched, nothing more launches, the runs still in flight are
    waited on and classified (§3 step 2, §3.0, §3.2), and every item still queued in any
    stream is `not-attempted`. A `--dry-run` round still evaluates pending (step 2) and
    prints it in §4.
-2. **When this round launched no child** — no §1.8 resolve, no §3.3 audit round, no §3.1
-   task-loop — evaluate **pending**. Stop and go to §4 only when all four lists below
+2. **When this round launched nothing** — no §1.8 resolve, no §3.3 audit round, no §3.1
+   `task-loop.sh` run — evaluate **pending**. Stop and go to §4 only when all four lists below
    are empty; otherwise go to §3.4 *Wait mode*, except as (d) says.
    - **(a) Unanswered human-gated items.** First, every `#d` this pass recorded as
      `blocked-on-decision #d` (§3.2) whose issue is still `OPEN` (`gh issue view <d> -R
-     <R> --json state`, `<R>` being the decision's own repo as the
-     `blocked-on-decision <R>#<d>` outcome or the `gated` line names it). Second, every
+     <R> --json state`, `<R>` being the item's own repo for a
+     `blocked-on-decision #<d>` outcome, or the repo the `gated` line names). Second, every
      `gated` line from this round's §1 reply marked `unanswered` or `-` whose issue body
      carries a `blocks:` marker outside its human-only fence (`gh issue view <d> -R <R>
      --json body`, read with the §1.5 fence rule).
@@ -685,8 +705,8 @@ The pass waits here while work is pending (§3.3 step 2) but nothing this pass c
 yet — a decision the operator has not answered, a blocker still in flight, open work in
 the current milestone.
 
-- **Track the last launch.** At the pass's start (§0) and at every child launch (§1.8,
-  §3.3 audit round, §3.1), record the epoch seconds of the last launch with `date +%s`.
+- **Track the last launch.** At the pass's start (§0) and at every launch (§1.8,
+  §3.3 audit round, §3.1 `task-loop.sh start`), record the epoch seconds of the last launch with `date +%s`.
   Write it as a literal number in later calls, because shell variables do not persist
   between `Bash` calls.
 - **Idle limit first.** On entry, when `now − last launch ≥ idle-max × 3600`, stop and
@@ -715,8 +735,8 @@ Print one table for the whole pass — **round | repo | item | title | model | o
 one row per item at the last round that selected it — where `outcome` ∈
 `{merged, resolved, goal-recorded, no-decision, resolve-failed, would-resolve,
 blocked-on-decision #d, blocked-on-dependency, stalled-cross-milestone,
-build-failed, parked, pr-closed, outcome-read-failed, already-running (pid N),
-deferred-blocked, waiting-on-milestone M<k>, waiting-on-audit-close #d, audit-failed M<k>,
+build-failed, parked, pr-closed, pr-draft, pr-loop-failed, closed-unmerged, not-coding,
+outcome-read-failed, already-running (pid N), lock-failed, deferred-blocked, waiting-on-milestone M<k>, waiting-on-audit-close #d, audit-failed M<k>,
 audit: no spec repo, milestone-gate-failed, human-gated-skipped,
 skipped: needs-contract, no-usable-checkout, capacity-limit, not-attempted}`, and list
 every §2.4 stalling edge below it, then one line per repo whose checkout §1.7 or §1.8
@@ -729,7 +749,8 @@ PR with that PR's state, and the row of each item §3.3 re-launched carries a
 `--dry-run` round (`would wait: <pending lines>` or `would stop: nothing pending` on a
 dry run), counts (**merged / resolved / parked**) and the scratchpad **log path** for
 every non-merged, non-resolved item so the operator can pick up where the loop left
-off — for an `already-running` item, the holder's log from the `held` line. This skill makes **no board edits of its own** — every status
+off — for a §3.1 run its state file `<state>`, which names its build and PR-loop logs;
+for an `already-running` item, the holder's log from the `held` line. This skill makes **no board edits of its own** — every status
 transition was made by a child skill.
 
 **Then send the session wrap-up** (`send.sh --session-end`, per "Operator
@@ -747,22 +768,22 @@ the item/PR that hit the limit and the reset time. E.g.
 ## Invariants
 
 - **Owns no build or review logic.** Every code change, verdict, merge, board
-  transition, PR comment, decision issue, and token report is performed by a child
-  `kp-do-gh-task-loop` session (and, below it, `kp-do-gh-task` / `kp-do-gh-pr-loop` /
+  transition, PR comment, decision issue, and token report is performed by a
+  `task-loop.sh` run (and, below it, `kp-do-gh-task` / `pr-loop.sh` /
   `kp-review-gh-pr` / `kp-fix-pr`); this skill only selects, orders, launches, and
-  reads GitHub state. The one exception is the milestone audit gate (§3, §3.3): it launches a
+  records outcomes. The one exception is the milestone audit gate (§3, §3.3): it launches a
   `kp-audit-alignment` child and, after six rounds, files the single audit-close
   decision itself. An answered Ready decision or question is resolved by one batched
   headless `kp-resolve-spec-decision` child per round (§1.8), never by this skill.
-- **Fresh context per item and per phase.** Each item is a separate headless
-  `/kp-do-gh-task-loop …` child launched with `kp-gh-lib/scripts/run-child.sh`, which in
-  turn runs each build and PR loop as its own fresh session — never a reused context,
-  always at the item's `model:*` tier (default `opus`), passed unchanged as the
-  task-loop's `--model <tier>`, effort suffix included.
+- **Fresh context per item and per phase.** Each item is a separate `task-loop.sh`
+  run, which runs each build and PR loop as its own fresh headless session through
+  `kp-gh-lib/scripts/run-child.sh` — never a reused context, always at the item's
+  `model:*` tier (default `opus`), passed unchanged as `task-loop.sh start`'s
+  `--model <tier>`, effort suffix included.
 - **Dependency order is law.** A `blocked-by:` blocker always runs before its
   dependent — same-repo (`#m`) and cross-repo (`owner/repo#m`) edges alike; an item
   blocked on an unmerged out-of-run dependency is deferred, never built. A blocker in
-  another repo's stream holds its dependent until the blocker's child has finished.
+  another repo's stream holds its dependent until the blocker's run has finished.
   `--order` only breaks ties the topology leaves open.
 - **Milestone order is law.** No item launches while an earlier milestone has an open
   non-epic item: the gate is checked when ordering (§2.3) and again just before every
@@ -772,24 +793,25 @@ the item/PR that hit the limit and the reset time. E.g.
 - **No build without a contract.** An item labelled `needs-contract` is never launched;
   the report lists it as `skipped: needs-contract`.
 - **Each item is driven from its own repo's checkout.** The board is cross-repo;
-  every child session `cd`s into `<workspace>/<repo-name>` (auto-cloned via
+  every `task-loop.sh start` runs from `<workspace>/<repo-name>` (auto-cloned via
   `gh repo clone` when missing) and every `gh` read is repo-qualified (`-R`) — a
   bare issue/PR number never crosses repos.
 - **Bounded fix loop — delegated.** When the review⇄fix loop stops is
   `kp-do-gh-pr-loop`'s policy (falling findings, stall limit, cycle ceiling); this
   skill never re-implements or overrides it, and only forwards `--max-fix-cycles <k>`
-  to `kp-do-gh-task-loop` as `--max-cycles <k>`.
-- **One stream per repo, unattended.** At most one `kp-do-gh-task-loop` child per repo
-  is in flight, the streams run concurrently across repos, and §1.8 resolves and audit
-  rounds run only while no task-loop child is in flight. Children run detached through
-  `run-child.sh` and are waited on in the foreground in turn, and never stop to ask
-  (project/repo are passed in), so the whole pass runs with no human present.
-- **Outcome from GitHub state, not logs, not exit codes.** Item outcomes are read from
-  PR state, issue state, `blocked-by:` blockers not yet done, and open decision issues blocking
-  the item or its PR — never parsed from child stdout or inferred from a child's exit
-  status. The one log read is the §3.0 capacity check, which runs before
-  any of them.
-- **A capacity hit is not a park.** A child that exits on the Claude usage limit is
+  to `task-loop.sh start` as `--max-cycles <k>`.
+- **One stream per repo, unattended.** At most one `task-loop.sh` run per repo is in
+  flight, the streams run concurrently across repos, and §1.8 resolves and audit rounds
+  run only while no `task-loop.sh` run is in flight. Runs and children run detached
+  (`task-loop.sh` and `run-child.sh`) and are waited on in the foreground in turn, and
+  never stop to ask (project/repo are passed in), so the whole pass runs with no human
+  present.
+- **Outcome from `task-loop.sh`'s outcome, which it reads from GitHub state.** An
+  item's outcome is the `outcome=` value `task-loop.sh` prints, which it derives from PR
+  state, issue state, `blocked-by:` blockers not yet done, and open decision issues
+  blocking the item or its PR — never parsed from a build or PR-loop log. The capacity
+  read (§3.0) is `task-loop.sh`'s exit `5`, or a child's `run-child.sh` `capacity=`.
+- **A capacity hit is not a park.** A run or child that stops on the Claude usage limit is
   `capacity-limit`: no decision issue, no board move, the pass ends
   cleanly, and exactly one message (the §4 wrap-up, with the reset time) is sent —
   never a retry or wait loop.
@@ -810,7 +832,7 @@ the item/PR that hit the limit and the reset time. E.g.
   hours with no launch, or once `--limit` is spent. Within a pass an item in the driven
   set is selected again only once, after its blocking decision closes; a deferred or
   waiting one is selected again every round.
-- **Idempotent/resumable through the children.** Re-running re-collects Ready items
-  and re-drives each; the children's own check-before-create idempotency (existing
+- **Idempotent/resumable through the runs.** Re-running re-collects Ready items
+  and re-drives each; `task-loop.sh`'s and its children's own check-before-create idempotency (existing
   worktree/branch/PR, single review, no re-merge of a merged PR) means a re-run
   resumes rather than duplicating work.

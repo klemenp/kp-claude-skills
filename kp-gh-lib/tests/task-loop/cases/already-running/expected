@@ -1,0 +1,2 @@
+outcome=already-running reason='pid 1 started 2026-12-01T00:00:00Z, session other-session' state=LOG/task-loop-demo-7.state.json
+exit 4

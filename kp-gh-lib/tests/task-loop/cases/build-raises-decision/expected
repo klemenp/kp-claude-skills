@@ -1,0 +1,2 @@
+outcome=blocked-on-decision #60 reason='the build raised #60' state=LOG/task-loop-demo-7.state.json
+exit 4

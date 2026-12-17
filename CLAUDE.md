@@ -80,10 +80,11 @@ concern. Its `headless-settings.json`, passed to every headless launch, runs
   loop mid-run, and only after a throwaway probe skill proves what the fork could change.
   `model:` never on `kp-do-gh-task`, `kp-fix-pr` or `kp-review-gh-pr`, whose callers pick
   the model from the item's `model:*` label; elsewhere only to go cheaper, per
-  `kp-gh-lib/NOTES.md` § *Creating an item* → *Model-tier rubric*. A long skill's heavy
-  read-only phase runs in one foreground, read-only subagent that returns a bounded
-  summary. Probe results and figures: `.github/docs/conventions.md` § *Token usage: fork,
-  model tier, subagents*.
+  `kp-gh-lib/NOTES.md` § *Creating an item* → *Model-tier rubric*, except
+  `kp-decompose-gh-task`, pinned to `model: fable` because its split drives every
+  downstream item. A long skill's heavy read-only phase runs in one foreground, read-only
+  subagent that returns a bounded summary. Probe results and figures:
+  `.github/docs/conventions.md` § *Token usage: fork, model tier, subagents*.
 - **Pasteable prompts in a created issue body carry real values, not metavariables.**
   A human-gated item carries a resolution prompt the operator is meant to copy and run,
   so it must be runnable as it ships. Values known before creation are substituted
@@ -106,8 +107,14 @@ concern. Its `headless-settings.json`, passed to every headless launch, runs
   `type:question` / `type:conflict` issue a skill creates takes its title and body from
   one template; the creators point there and never restate a body shape. Every
   Recommendation names its confidence, and a decision whose every Recommendation is
-  `confidence: high` is creator-decided. A skill climbs to the spec's goals before it
-  raises or decides an item. Rules: `kp-gh-lib/NOTES.md` § *Human-gated item body* →
+  `confidence: high` is creator-decided. Every item offers the Fable model's advisory
+  opinion (reply "Fable"), produced by `kp-fable-consult`, which never counts as a
+  decision; the operator may instead delegate an item to the Fable model with
+  `kp-fable-decide`, whose high- or medium-confidence answer is an agent decision;
+  `kp-resolve-decision-fable` runs that decision and then the resolver in one command,
+  and `kp-do-all-auto` runs it on every unanswered item of a board pass. A
+  skill climbs to the
+  spec's goals before it raises or decides an item. Rules: `kp-gh-lib/NOTES.md` § *Human-gated item body* →
   *Confidence and creator-decided items*, § *Decision layers* and § *Before raising a
   human-gated item*; which skill resolves what: `.github/docs/conventions.md`
   § *Human-gated items are written for the operator*.
@@ -200,8 +207,8 @@ Change that format in one place and the gate stops recognising it: `guard_merge.
 `kp-review-gh-pr` §5–§6, `kp-fix-pr` §1.2 and §6.2 and `kp-do-gh-pr-loop` §2 with
 `kp-gh-lib/scripts/pr-loop.sh`, `kp-gh-lib/scripts/post-verdict-comment.sh` and
 `kp-gh-lib/scripts/spec-pr-fastmerge.sh` move together
-(`kp-do-gh-ready-items` delegates to `kp-do-gh-task-loop`, which runs `pr-loop.sh`;
-neither reads a verdict itself). The
+(`kp-do-gh-task-loop`, `kp-do-gh-ready-items` and `kp-do-all-auto` run `pr-loop.sh`
+through `task-loop.sh`; none of them reads a verdict itself). The
 `verdict:` line is what separates an approval from a denial — every reader checks it,
 and a marked comment without one is a denial.
 
@@ -232,7 +239,8 @@ This repository is private and stays the working repository. The public copy,
 `klemenp/kp-claude-skills`, is a separate, read-only mirror that receives snapshot
 commits:
 `.github/scripts/export-mirror.sh <mirror-clone>` exports `origin/main`, drops the paths
-in `.github/mirror-exclude`, refuses on any denylist match (or with no denylist) and
+in `.github/mirror-exclude` (this repository's board config and the standalone project
+scaffolders), refuses on any denylist match (or with no denylist) and
 commits one snapshot in a local clone of the mirror. It never pushes. Pushing a snapshot
 and any change to a repository's or board's visibility are the operator's own manual
 steps; no skill or agent performs them.

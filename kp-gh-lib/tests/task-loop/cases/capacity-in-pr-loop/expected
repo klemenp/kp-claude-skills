@@ -1,0 +1,2 @@
+outcome=capacity-limit reason='session-limit in review cycle 1' reset='5pm (Europe/Berlin)' state=LOG/task-loop-demo-7.state.json
+exit 5

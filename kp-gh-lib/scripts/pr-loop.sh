@@ -41,9 +41,9 @@
 # default-branch merge, and a milestone item's PR merges into `release/M<k>`.
 #
 # Siblings (`preamble.sh`, `run-child.sh`, `model-label.sh`, `pr-verdict-state.sh`,
-# `item-id.sh`, `set-status.sh`, `unblock-dependents.sh`) are found through
-# KP_GH_LIB_BIN, default this script's directory, so offline tests can shadow them; `gh`
-# comes from PATH.
+# `item-id.sh`, `set-status.sh`, `unblock-dependents.sh`, `find-blocking-decision.sh`,
+# `branch-cleanup.sh`) are found through
+# KP_GH_LIB_BIN, default this script's directory (offline tests shadow them); `gh` from PATH.
 #
 # Exit: 0 merged (close-out done) or a --dry-run plan · 3 still running · 4 parked ·
 # 5 capacity-limit · 1 a failed lookup · 2 bad arguments.

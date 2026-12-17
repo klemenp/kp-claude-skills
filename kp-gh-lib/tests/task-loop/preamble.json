@@ -1,0 +1,4 @@
+{"repo":"example-org/demo","defaultBranch":"main",
+ "project":{"owner":"example-org","number":4,"id":"PVT_demo","ownerType":"User"},
+ "status":{"fieldId":"FIELD_status","options":{"In progress":"OPT_progress","In review":"OPT_review","Done":"OPT_done"}},
+ "priority":null,"issue":7,"itemId":"ITEM_7","itemStatus":"Ready","pr":null}

@@ -1,0 +1,3 @@
+5
+limit: You've hit your limit · resets 5pm (Europe/Berlin)
+outcome=capacity-limit reason='session-limit in review cycle 1' reset='5pm (Europe/Berlin)' state=/tmp/fake-pr-loop-demo-12.state.json

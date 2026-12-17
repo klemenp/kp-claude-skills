@@ -1,0 +1,4 @@
+lock: free key=demo-7
+entry: no PR → build
+would launch: build child "/kp-do-gh-task 7 --project example-org/4" at sonnet
+state file: LOG/task-loop-demo-7.state.json (not written on --dry-run)

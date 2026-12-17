@@ -6,11 +6,16 @@ import sys
 import tempfile
 
 USAGE = ("usage: file-audit.sh --repo <owner/repo> --title <t> --body-file <f> "
-         "[--tokens <start-iso> <marker>] [--dedup-line '<marker>: <value>']…")
+         "[--tokens <start-iso> <marker>] [--dedup-line '<marker>: <value>']… "
+         "[--project <owner>/<number>]")
 AUDIT_LABEL = "type:audit"
 TOKENS_PLACEHOLDER = "__TOKENS__"
 DEDUP_LINE = re.compile(r"([A-Za-z0-9_-]+): (\S.*)")
 ISSUE_URL = re.compile(r"https://\S+/issues/(\d+)")
+PROJECT = re.compile(r"([^/\s]+)/(\d+)")
+DONE_STATUS = "Done"
+ADD_ITEM = """mutation($project:ID!,$content:ID!){
+  addProjectV2ItemById(input:{projectId:$project,contentId:$content}){ item{ id } } }"""
 BIN = os.environ["KP_GH_LIB_BIN"]
 
 
@@ -24,11 +29,12 @@ def usage_error(message):
 
 
 def parse_args(argv):
-    args = {"repo": None, "title": None, "body_file": None, "tokens": None, "dedup": []}
+    args = {"repo": None, "title": None, "body_file": None, "tokens": None, "dedup": [],
+            "project": None}
     index = 0
     while index < len(argv):
         flag = argv[index]
-        if flag in ("--repo", "--title", "--body-file", "--dedup-line"):
+        if flag in ("--repo", "--title", "--body-file", "--dedup-line", "--project"):
             if index + 1 >= len(argv):
                 usage_error(f"{flag} needs a value")
             value = argv[index + 1]
@@ -37,6 +43,11 @@ def parse_args(argv):
                 if not match:
                     usage_error(f"--dedup-line not shaped '<marker>: <value>': {value!r}")
                 args["dedup"].append((match.group(1), match.group(2)))
+            elif flag == "--project":
+                match = PROJECT.fullmatch(value)
+                if not match:
+                    usage_error(f"--project not shaped '<owner>/<number>': {value!r}")
+                args["project"] = (match.group(1), match.group(2))
             else:
                 args[flag[2:].replace("-", "_")] = value
             index += 2
@@ -99,6 +110,37 @@ def fill_tokens(repo, number, body, start_iso, marker):
         print(f"file-audit: token fill skipped — {error}", file=sys.stderr)
 
 
+def board_item_id(repo, number, project_id):
+    """The issue's item id on the board, adding it there when it is not on it yet."""
+    found = json.loads(run([f"{BIN}/item-id.sh", repo, str(number), project_id],
+                           "item-id.sh"))
+    if found["itemId"]:
+        return found["itemId"]
+    added = json.loads(run(["gh", "api", "graphql", "-f", f"query={ADD_ITEM}",
+                            "-F", f"project={project_id}", "-F", f"content={found['contentId']}"],
+                           "addProjectV2ItemById"))
+    if added.get("errors"):
+        raise CallFailed(f"addProjectV2ItemById: {added['errors'][0].get('message')}")
+    return added["data"]["addProjectV2ItemById"]["item"]["id"]
+
+
+def add_to_board_done(repo, number, project):
+    """Best-effort: put the report on the board with Status Done; never fails the run."""
+    try:
+        board = json.loads(run([f"{BIN}/resolve-board.sh", *project], "resolve-board.sh"))
+        status = board["status"]
+        if not status:
+            raise CallFailed("the board has no Status field")
+        done = [option["id"] for option in status["options"] if option["name"] == DONE_STATUS]
+        if not done:
+            raise CallFailed(f"the board's Status has no {DONE_STATUS!r} option")
+        item_id = board_item_id(repo, number, board["projectId"])
+        run([f"{BIN}/set-status.sh", board["projectId"], item_id, status["fieldId"], done[0]],
+            "set-status.sh")
+    except (CallFailed, ValueError, KeyError, TypeError) as error:
+        print(f"file-audit: board add skipped — {error}", file=sys.stderr)
+
+
 def file_audit(args):
     repo = args["repo"]
     run([f"{BIN}/ensure-labels.sh", "--repo", repo, AUDIT_LABEL], "ensure-labels.sh")
@@ -108,6 +150,8 @@ def file_audit(args):
             if reused["state"] == "OPEN":
                 run(["gh", "issue", "close", str(reused["number"]), "-R", repo],
                     f"gh issue close {reused['number']}")
+            if args["project"]:
+                add_to_board_done(repo, reused["number"], args["project"])
             return {"number": reused["number"], "url": reused["url"], "reused": True}
     created = run(["gh", "issue", "create", "-R", repo, "--title", args["title"],
                    "--label", AUDIT_LABEL, "--body-file", args["body_file"]],
@@ -120,6 +164,8 @@ def file_audit(args):
         fill_tokens(repo, number, args["body"], *args["tokens"])
     run(["gh", "issue", "close", str(number), "-R", repo],
         f"gh issue close {number} (the issue exists, open)")
+    if args["project"]:
+        add_to_board_done(repo, number, args["project"])
     return {"number": number, "url": url, "reused": False}
 
 

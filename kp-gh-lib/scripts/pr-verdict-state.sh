@@ -24,7 +24,7 @@
 # `verdict` is the latest verdict comment and `denial` the latest one requesting changes,
 # both by `updated_at` — the ordering key the calling skills already used. A marked
 # comment is an approval only when it carries a `verdict: APPROVED` line; anything else,
-# including the pre-2026-09 format with no `verdict:` line at all, is a denial. The SHA
+# including the older format with no `verdict:` line at all, is a denial. The SHA
 # line is `approved:` on an approval and `reviewed:` on a denial; either lands in
 # `reviewed`, the head the verdict was made against. `fixSummary` is the latest fix
 # summary newer than `denial` (so `kp-fix-pr`'s "already addressed" stop is one field

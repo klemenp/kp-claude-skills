@@ -1,0 +1,2 @@
+outcome=blocked-on-decision #30 reason='open human-gated issue #30' state=LOG/task-loop-demo-7.state.json
+exit 4

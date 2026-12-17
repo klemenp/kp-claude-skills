@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # kp-compact-project's mechanical git and PR steps for one repo — the §0.4 repo guard and
-# §0.5 tag (`prepare`), the §4.1 branch (`branch`), and the §4.3–§4.5 commit, push and PR
+# §0.5 tag (`prepare`), the §4.1 branch (`branch`), and the §4.3 commit, push and PR
 # with its rollback (`land`) — so every run checks and lands a repo the same way.
 #
 # Usage: compact-apply.sh prepare <repo> --tag <tag> [--no-tag]

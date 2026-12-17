@@ -11,7 +11,7 @@
 # same start rewrites its own row instead of overwriting the whole comment, and a new run
 # appends. A final **Sum** row totals the columns. The table is capped at 100 rows — past
 # that the oldest go and the sum line says how many were dropped, which also keeps the
-# body far under GitHub's 65,536-character limit. A comment still in the pre-2026-09
+# body far under GitHub's 65,536-character limit. A comment still in the old
 # single-line format is converted in place: its figures become the first row, with the
 # run start, model, effort and subagents it never recorded left as `?`. A table in the
 # 7-column format (no `effort`, no `subagents`) is converted the same way, its old rows

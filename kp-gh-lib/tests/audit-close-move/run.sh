@@ -132,6 +132,8 @@ expect_eq "no-project merge and tag" 'null null null null' \
   "$(field .merge) $(field .mergeExit) $(field .tag) $(field .tagExit)"
 expect_eq "no-project no merge call" 0 "$(logged milestone-merge.sh)"
 expect_eq "no-project no tag call" 0 "$(logged milestone-tag.sh)"
+expect_eq "no-project file-audit.sh without --project" '1 0' \
+  "$(grep -c '^file-audit\.sh ' "$call_log") $(grep -c '^file-audit\.sh .*--project' "$call_log")"
 
 # (g) A failing milestone-tag.sh is recorded, never fatal.
 jq -n "$EPIC {epics: $BASE_EPICS, items: $ONE_ITEM, tagLines: [\"failed o/t: boom\"], tagExit: 1}" >"$scenario"
@@ -165,6 +167,8 @@ fi
 expect_eq "merge-then-tag exit" 0 "$exit_code"
 expect_eq "merge-then-tag merge" '["merged o/t 9 sha-t"] 0' "$(field .merge) $(field .mergeExit)"
 expect_eq "merge-then-tag tag" '["tagged o/t milestone/M1 head"] 0' "$(field .tag) $(field .tagExit)"
+expect_eq "merge-then-tag file-audit.sh gets --project o/1" 1 \
+  "$(grep -c '^file-audit\.sh .*--project o/1\( \|$\)' "$call_log")"
 
 # (h3) A failing merge skips the tag: tag "skipped", tagExit null, no tag call; never fatal.
 jq -n "$EPIC {epics: $BASE_EPICS, items: $ONE_ITEM,

@@ -11,8 +11,8 @@ allowed-tools: Read, Grep, Glob, Edit, Write, Agent, Bash(gh issue:*), Bash(gh i
 Companion to `kp-sync-spec-tasks`. Takes a `type:decision` / `type:question` /
 `type:conflict` / `type:research` issue, reads the **operator's decision** — from the
 issue's latest human comment, or stated directly in the Claude Code session — or the
-marked **agent decision** `kp-resolve-spec-decision-auto` or `kp-resolve-spec-research`
-posted when the operator ran it, and applies it everywhere the requirement is recorded:
+marked **agent decision** `kp-resolve-spec-decision-auto`, `kp-fable-decide` or
+`kp-resolve-spec-research` posted when the operator ran it, and applies it everywhere the requirement is recorded:
 the **spec doc**, the **items that already carry or reference its `spec-ref`**, and the **downstream item** (created or
 reused), before closing the decision issue. A decision given in the session is
 **transcribed to an issue comment before anything else happens**, so the audit trail
@@ -124,8 +124,8 @@ who is in the loop mid-run, so this skill stays inline.
 
 3. **Find the decision.** It arrives from one of three sources, and every one ends up
    as a comment on the issue. (a) and (b) are the operator's own words; (c) is an
-   agent's — posted by `kp-resolve-spec-decision-auto` or `kp-resolve-spec-research`
-   because the operator ran it, or by the creating skill at filing on a creator-decided
+   agent's — posted by `kp-resolve-spec-decision-auto`, `kp-fable-decide` or
+   `kp-resolve-spec-research` because the operator ran it, or by the creating skill at filing on a creator-decided
    item.
 
    Read the issue's comments once, classified:
@@ -148,7 +148,8 @@ who is in the loop mid-run, so this skill stays inline.
 
    **(c) Agent-decided, on the issue.** The script's `agent`, its `skill` naming the
    source: `kp-resolve-spec-decision-auto` after a fresh subagent found one option clearly
-   best, or the creating skill at filing when every Recommendation was `confidence: high`
+   best, `kp-fable-decide` after the Fable model decided with high or medium confidence,
+   or the creating skill at filing when every Recommendation was `confidence: high`
    (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Human-gated item body* → *Confidence and creator-decided items*) — its
    answer and expansion line are the decision — or, on a `type:research` issue,
    `kp-resolve-spec-research` when its research concluded — its `## Resolution` section is
@@ -157,6 +158,20 @@ who is in the loop mid-run, so this skill stays inline.
    `Option A — …`, `1B 2A`, "won't do", a sentence answer), or a (b) statement,
    supersedes it; a candidate that only discusses or asks does not. No other agent output
    is a decision, and this skill never posts a (c) comment.
+
+   **Fable request.** A Fable request (`~/.claude/skills/kp-gh-lib/NOTES.md`
+   § *Human-gated item body* → *Fable opinion*: a `humanCandidates` comment that reads
+   `Fable`) is never a decision. Only the latest one counts, and it is **pending** when the
+   script's `fableOpinion` is null or was posted before it. Before looking further for a
+   decision, a pending request runs the opinion per that section — the consult per
+   `~/.claude/skills/kp-fable-consult/SKILL.md` with `--issue <repo>#<n> --spec-repo
+   <spec-repo|none> --raw`, then its comment posted with `gh issue comment <n> -R <repo>`
+   on this issue — reports the item as `fable-opinion` (`fable-opinion <repo>#<n>`) and
+   stops without deciding, editing the spec or closing the item; nothing else runs on the
+   issue. An unusable reply posts nothing and reports `fable-opinion skipped: <what>`. A
+   request already answered by a later opinion is skipped and the run goes on as before.
+   The operator's next reply is an ordinary (a) or (b) decision. A request is never
+   transcribed as a (b) decision.
 
    When the decision came from (b), **transcribe it to the issue before doing
    anything else** — before any create, edit, worktree, or close, so the record
@@ -227,7 +242,9 @@ who is in the loop mid-run, so this skill stays inline.
      with no recommendation, each option) leads to, drawn from the body's "## Why it
      matters" text and the options' *Good:* / *Cost:* text. Include it whenever the
      body has any of that text; omit it only when the body has none — never invent one.
-   - **Reply forms** — `A` / `B`, `1B 2A` for numbered questions, or a sentence.
+   - **Reply forms** — `A` / `B`, `1B 2A` for numbered questions, or a sentence; or
+     `Fable`, for the Fable model's advisory opinion first (NOTES § *Human-gated item
+     body* → *Fable opinion*).
 
    Plain words throughout: no REQ ids, SHAs, file paths or spec anchors in the
    presented text. Source it from the body's `## The question`, `## Why it matters`,
@@ -258,8 +275,7 @@ who is in the loop mid-run, so this skill stays inline.
 **The search form is load-bearing.** Every marker lookup below is a
 `~/.claude/skills/kp-gh-lib/scripts/find-marker.sh` call, never a hand-written search: an
 unquoted phrase makes GitHub read `resolves:` / `spec-ref:` / `blocked-by:` as unknown
-search qualifiers and return a silently wrong set — measurably over-broad, not
-empty — and "reuse the number you found" against a wrong hit is worse than a
+search qualifiers, so the result cannot be trusted — and "reuse the number you found" against a wrong hit is worse than a
 duplicate. The script quotes the phrase and returns only issues carrying the exact
 marker line outside the human-only fence and `<details>`.
 
@@ -279,8 +295,9 @@ marker line outside the human-only fence and `<details>`.
   downstream item (edit it; never a second create), and state plainly in the report
   that a prior resolution was superseded.
 - Otherwise, before any `gh issue create`, run **both** searches:
-  `'"resolves: #<n>"'` (a downstream item this decision already produced) and
-  `'"spec-ref: <key>"'` with `--state all` (any item already tracking the same
+  `~/.claude/skills/kp-gh-lib/scripts/find-marker.sh <target-repo> resolves '#<n>' --state all`
+  (a downstream item this decision already produced) and
+  `~/.claude/skills/kp-gh-lib/scripts/find-marker.sh <target-repo> spec-ref <key> --state all` (any item already tracking the same
   requirement — a coding item filed before the ambiguity surfaced, an epic, a
   previous round's item). If either finds a confirmed match, **reuse that item**:
   edit it to carry the decision (§4.2) rather than creating a sibling. A research gate
@@ -562,12 +579,13 @@ skip it, the report and the close comment must carry the reason —
   `blocked-by:` of its own, so it cannot close a cycle. Referrers re-pointed in §4.4
   already wait through the downstream item and get no second edge. The Won't-do branch
   has no downstream item and writes no edge.
-- **Who lifts the edge.** Once the PR merges, the close-out in `kp-gh-lib/scripts/pr-loop.sh`
-  (`unblock-dependents.sh`) moves the item from `Blocked` to `Ready`. That script finds
+- **Who lifts the edge.** Once the PR merges through the pr-loop, the close-out in `kp-gh-lib/scripts/pr-loop.sh`
+  (`unblock-dependents.sh`) moves the item from `Blocked` to `Ready`; a
+  §4.7 fast-path merge runs no close-out, so there the operator moves it. The script finds
   a dependent only in a repo owned by the spec repo's owner (a `user:<owner>` search),
   and moves it only from `Blocked`. A dependent it cannot reach stays in its column —
   a cross-owner one in `Blocked` waits for the operator to move it — but the launch gates
-  (`kp-do-gh-ready-items` §2.2, `kp-do-gh-task-loop` §1.4.3) read the PR's state
+  (`kp-do-gh-ready-items` §2.2, `task-loop.sh`'s entry decision step 3) read the PR's state
   directly, so nothing builds it before the merge.
 - The PR being *open* is not the spec being *updated*: the resolution is complete only
   once it merges. §4.7's fast path merges a clean spec PR here; any other goes to
@@ -610,7 +628,7 @@ the one the worktree flow opened or reused, or the open `spec-pr:` a §4.1 re-ru
 With none — `no spec change: <why>`, not applied (no spec checkout), or push/PR creation
 failed — launch nothing and say so in the report. With a spec PR, it still launches only
 when §1 confirmed this session is the spec-repo primary checkout. `kp-do-gh-pr-loop` takes
-its repo from the current checkout (its §0.2), so a launch from the target repo would
+its repo from the current checkout (its §0.3), so a launch from the target repo would
 drive a different PR with the same number. A §4.1 re-run from any other checkout launches
 nothing and reports **not driven — no spec checkout**, with
 `/kp-resolve-spec-decision <n> --repo <target-repo>` to run from the spec-repo checkout.
@@ -669,8 +687,7 @@ replaces `status: running`:
 The script owns the detached launch, the family's standard flag set (`bypassPermissions`
 among them, required as for every other headless child in the family: the loop reviews,
 fixes, pushes and merges with no human present), the exit sentinel and the capacity grep.
-**`--timeout-min 240` is a behaviour change:** the pr-loop used to run unbounded, and is
-now killed after 240 minutes — a killed loop leaves its PR open, which the outcome below
+**`--timeout-min 240`** kills a pr-loop that overruns four hours — a killed loop leaves its PR open, which the outcome below
 reads as **parked** or **blocked**. **Never end the turn while the child is still
 running**, and never reach for `run_in_background` or `Monitor`
 (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Waiting in a headless session*). The pr-loop
@@ -707,8 +724,8 @@ items would never be synced.
 
 Runs only when §4.7's outcome is **merged**. §4.2 amended the downstream item from the
 decision before the spec PR was reviewed, and `kp-fix-pr` rounds inside the loop may have
-reworded the spec since. Nothing else re-checks those items — `kp-sync-spec-tasks` never
-edits a tracked item — so this step does.
+reworded the spec since. Nothing else re-checks those items now — `kp-sync-spec-tasks` only
+refreshes a tracked item's pins, on its next run — so this step does.
 
 1. **Read the merged text.** `gh pr diff <pr> -R <spec-repo>`, plus each file it touches
    as it now stands on the base branch: `git -C <spec-checkout> fetch origin --prune`,
@@ -796,7 +813,7 @@ mechanics. The rest of §4 changes:
      when it has none, after the human-only fence, else at the top (NOTES § *Goal
      questions*). The block carries no `goal-ref:` line, so that line is gone. It then
      swaps `type:question` for the escalation comment's `restore-type:` — `type:decision`
-     when it has none, as on every `kp-resolve-spec-decision-auto` escalation, and no swap
+     when it has none, as on an older escalation comment, and no swap
      when that type is `type:question` — and posts once `Goal answered → PR <pr-url>;
      decision restored for the next /kp-resolve-spec-decision run.` under
      `<!-- kp-resolve-spec-decision:restored -->`. Exit `1` is a failed step, named in
@@ -980,7 +997,8 @@ its own target repo (§1), so every per-decision step below runs with that decis
    are not run alone one by one: they are grouped by their `spec-pr:` link and each
    distinct open spec PR is driven once (step 8). An item §3 finds no decision for gets
    the §3 `no-decision` comment and report line and leaves the batch, but the run does
-   **not** end its turn for it. When fewer than two items remain, the remainder runs as a
+   **not** end its turn for it; an item with a pending Fable request (§3) gets its
+   opinion comment and `fable-opinion` report line and leaves the batch the same way. When fewer than two items remain, the remainder runs as a
    single-number run. A no-spec-repo run (§1) does not batch: each number runs
    § *No-spec-repo branch* alone, in the order given.
 2. **One branch, one worktree.** The *Spec-update worktree flow* runs once for the batch,
@@ -1084,6 +1102,8 @@ If publish exits `1` (no remote, no write access), report it and still complete 
 resolution (downstream item + reconciliation + close); the script has already removed
 the worktree.
 
+### Report (step 5)
+
 5. **Report.** Print:
    - target issue, target repo, spec repo, resolved project;
    - the decision read (quoted) **and its source** — existing issue comment,
@@ -1174,7 +1194,7 @@ the worktree.
   never auto-closed; that stays the operator's call.
 - **Every marker search is a `find-marker.sh` call**, which quotes the phrase and
   confirms the exact marker line. An unquoted phrase makes GitHub parse the marker as a
-  search qualifier and return a silently wrong set.
+  search qualifier, so its result cannot be trusted.
 - Never alter the original `spec-ref` — it threads the requirement's lifecycle.
 - `blocked-by` / `blocks` form one "must-complete-before" relation that MUST stay
   acyclic. Never write a `blocked-by` that points (directly or transitively) back

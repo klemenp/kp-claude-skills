@@ -1,18 +1,14 @@
 {
   "$schema-note": "Place this at .claude/spec-sync.json in a repo to configure kp-sync-spec-tasks. All fields are OPTIONAL; the skill uses the defaults shown here when the file or a field is absent. This file is an example and is NOT read from the skill directory.",
 
-  "targetRepo": {
-    "note": "Repository (owner/name) that created issues are filed in — the app/service repo where the work is built, NOT the spec repo. May instead be passed via --repo; if neither is set, the skill lists candidates and asks. The skill never defaults to the spec repo. If this repo does not exist yet, the skill creates a single 'create the repository' bootstrap issue in the spec repo (the only item ever allowed there) and defers everything else until the repo exists.",
-    "value": "my-org/my-app"
-  },
+  "targetRepo-note": "Repository (owner/name) that created issues are filed in — the app/service repo where the work is built, NOT the spec repo. May instead be passed via --repo; if neither is set, kp-sync-spec-tasks stops and lists the candidates. The skill never defaults to the spec repo. If this repo does not exist yet, the skill creates a single 'create the repository' bootstrap issue in the spec repo (the only item ever allowed there) and defers everything else until the repo exists.",
+  "targetRepo": "my-org/my-app",
 
-  "specRepo": {
-    "note": "Repository (owner/name) holding the spec docs themselves — the repo kp-resolve-spec-decision branches and opens its spec-amendment PR against. kp-sync-spec-tasks pins its coding items' spec: lines to this repo's default-branch commit. Usually the repo the skills are run from, so this is only needed when a session runs from the app repo instead. May also be passed via --spec-repo.",
-    "value": "my-org/my-app-spec"
-  },
+  "specRepo-note": "Repository (owner/name) holding the spec docs themselves — the repo kp-resolve-spec-decision branches and opens its spec-amendment PR against. kp-sync-spec-tasks pins its coding items' spec: lines to this repo's default-branch commit. Usually the repo the skills are run from, so this is only needed when a session runs from the app repo instead. May also be passed via --spec-repo.",
+  "specRepo": "my-org/my-app-spec",
 
   "project": {
-    "note": "GitHub Projects (v2) board to add every created issue to. May instead be passed via the --project argument; if neither the argument nor this field is set, the skill lists available projects and asks which to use. The owner login is also used to auto-assign human-gated items (decision/question/conflict/research). Provide owner + number (per-owner) and/or id (global node id).",
+    "note": "GitHub Projects (v2) board to add every created issue to. May instead be passed via the --project argument; if neither the argument nor this field is set, kp-sync-spec-tasks stops and lists the available projects. The owner login is also used to auto-assign human-gated items (decision/question/conflict/research). Provide owner + number (per-owner) and/or id (global node id).",
     "owner": "my-org",
     "number": 7,
     "id": "PVT_kwDOxxxxxxxx"
@@ -53,8 +49,6 @@
     "UI": { "repo": "my-org/my-app-frontend", "path": "../my-app-frontend" }
   },
 
-  "specGlobs": {
-    "note": "Optional override of the discovery defaults used when no path/glob argument is passed. Searched in order.",
-    "patterns": ["docs/specs/**/*.md", "specs/**/*.md", "SPEC*.md"]
-  }
+  "specGlobs-note": "Optional override of the discovery defaults used when no path/glob argument is passed. Searched in order.",
+  "specGlobs": ["docs/specs/**/*.md", "specs/**/*.md", "SPEC*.md"]
 }

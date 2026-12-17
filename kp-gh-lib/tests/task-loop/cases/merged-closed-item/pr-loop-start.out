@@ -1,0 +1,3 @@
+0
+close-out: closed #7
+outcome=merged reason='already merged' state=/tmp/fake-pr-loop-demo-12.state.json

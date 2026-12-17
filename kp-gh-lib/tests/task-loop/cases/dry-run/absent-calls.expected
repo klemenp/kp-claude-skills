@@ -1,0 +1,2 @@
+run-lock acquire
+launch /kp-do-gh-task 7 --project example-org/4

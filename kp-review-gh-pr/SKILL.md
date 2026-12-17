@@ -209,8 +209,8 @@ usage from it to the end of the run.
 
 ## 2. CI — read early, wait once at the end
 
-CI being green is a non-negotiable precondition for merge (`shop-spec` TICKETING §6:
-typecheck, lint, tests, build, smoke/Lighthouse). The review does not wait for it: it
+CI being green is a non-negotiable precondition for merge (typecheck,
+lint, tests, build and any smoke check the project's CI runs). The review does not wait for it: it
 reads CI once here without waiting, runs its passes, and waits for CI once, in §4's CI
 end check.
 
@@ -295,29 +295,26 @@ each is judged against the item's obligations as a whole, like the checklist. On
 3. **Readability & quick human understandability.** Intent-revealing names, obvious
    control flow, small focused units, guard clauses over deep nesting. Flag anything a
    competent reader can't follow on first read.
-4. **Conventions.** Framework idioms (React 19, TypeScript strict, Tailwind 4,
-   shadcn/ui), the project `CLAUDE.md`, and the operator's global engineering
-   conventions. Match existing style. The Next.js App Router, Payload and Drizzle
-   checks apply only when the repo uses them: read the root `package.json` at the head
-   (`git show origin/<headRefName>:package.json`); each applies only when its package —
-   `next`, `payload`, `drizzle-orm` — is listed in `dependencies` or `devDependencies`.
-   No `package.json` → none of the three apply.
+4. **Conventions.** The idioms of the frameworks the repo actually uses, read from its
+   dependency manifest at the head (e.g. `git show origin/<headRefName>:package.json`),
+   the project `CLAUDE.md`, and the operator's global engineering conventions. Match
+   existing style.
 5. **Code quality.** Least code that solves the problem; no speculative abstraction,
    no dead code, no magic numbers/strings, early returns, immutability by default,
    fail-fast validation at boundaries, narrow exception handling with context.
 6. **Scope creep.** Changes outside the ticket's *Out of scope*, or spanning more than
    one feature area — every changed line should trace to the ticket (surgical-change
    rule).
-7. **Tests added** for new behavior, at the layer the ticket names (TICKETING §6;
-   for a bug fix, a test that reproduces the bug). Behavior tested, not implementation.
+7. **Tests added** for new behavior, at the layer the ticket names (for a
+   bug fix, a test that reproduces the bug). Behavior tested, not implementation.
 8. **Docs/ADRs updated** in the same PR when behavior, usage, or configuration changed
-   (project doc rule + TICKETING §6). Missing doc update for a user-facing change is a
+   (project doc rule). Missing doc update for a user-facing change is a
    finding.
 9. **Security.** No secrets/tokens/credentials in the diff, no secrets in logs, input
    validation and output encoding at the edges, parameterized queries only, least
-   privilege (`shop-spec` guardrails + global §11).
+   privilege.
 10. **Design / cross-cutting gates (UI tickets).** Verify each checkbox the ticket
-    **embeds** — canonical tokens, anti-marketplace rules, keyboard focus visible,
+    **embeds** — design tokens, layout rules, keyboard focus visible,
     prefers-reduced-motion respected. Driven by the ticket's own checklist, so this
     pass stays project-agnostic.
 11. **Commit hygiene.** Imperative subject ≤72 chars, one logical change, references
@@ -343,7 +340,7 @@ each is judged against the item's obligations as a whole, like the checklist. On
        item's creator can learn from it.
 13. **Goal pass.** Check the diff against §1.2's `goal-frame` block — the spec's goals,
     quality priorities and non-goals. Breaking a non-goal (e.g. adding a write call
-    where the spec says the importer is read-only) is a **`blocker`**, and the finding
+    where the spec says the integration is read-only) is a **`blocker`**, and the finding
     quotes the non-goal line. Trading a higher-ranked quality priority for a lower one
     is **`major`**. A no-spec item has no `spec:` line, so `read-context.sh` printed no
     `goal-frame` block: the goal pass is skipped, the §6 TL;DR says
@@ -376,12 +373,12 @@ Re-check the PR is still open and unmerged before acting (idempotency).
 - **Approve — CI green AND no `blocker` / `major` finding** (zero findings, or only
   `minor` / `nit`):
   1. **Record the approval — before merging.** A repo may gate the merge on an approval
-     pinned to the PR's current head (kp-skills does: `.claude/hooks/guard_merge.py`),
+     pinned to the PR's current head (this one does: `.claude/hooks/guard_merge.py`),
      so the verdict has to exist *first*. Try a **formal review** — `gh pr review <n>
      --approve --body "<one-paragraph summary: what was verified and how, plus the §6
      non-blocking section if any>"`; on a
-     **self-authored PR** GitHub rejects it (an author cannot review their own PR — see
-     the operator's self-author note). **Either way**, post the §6 *approved* verdict
+     **self-authored PR** GitHub rejects it (an author cannot review their own
+     PR). **Either way**, post the §6 *approved* verdict
      comment, which carries the reviewed head SHA, by the **posting rule** — one verdict
      comment per round. Read `HEAD_SHA` with `gh pr view <n> --json headRefOid -q
      .headRefOid` after the review passes, write the §6 body carrying it to a file, and
@@ -433,7 +430,7 @@ Re-check the PR is still open and unmerged before acting (idempotency).
      Try a **formal review first** —
      `gh pr review <n> --request-changes --body "<the §6 comment>"` — which supersedes
      any prior bot verdict (no duplicate stacking). **On a self-authored PR GitHub
-     rejects a formal self-review** (see the operator's self-author note); when the
+     rejects a formal self-review**; when the
      command fails, **fall back to posting the same §6 body** by running
      `post-verdict-comment.sh … --kind verdict --body-file <file>` (the approval's
      **posting rule** above): a true re-run on an unchanged head `PATCH`es its own
@@ -530,7 +527,7 @@ things that matter most, and *why*. No jargon, no file paths here.>
 - <failing check name> — <detail URL>   (omit this block if CI was green)
 
 ---
-Re-run after fixing: `/kp-do-gh-task <issue-#> <spec-path>` · Issue: #<issue-#>
+To fix: `/kp-fix-pr <pr-#>` · Issue: #<issue-#>
 ```
 
 Keep the TL;DR free of `file:line` noise; keep the Findings precise and pasteable.

@@ -7,15 +7,17 @@ import sys
 LIB = os.environ["KP_GH_LIB_BIN"]
 REPO = re.compile(r"[^/\s]+/[^/\s]+")
 SHA = re.compile(r"[0-9a-f]{7,40}")
+ONLY_ENTRY = re.compile(r"[1-9][0-9]*")
 NEEDS_CONTRACT = "needs-contract"
 IN_FLIGHT = {"In progress", "In review"}
 VALUED = {"--repo", "--project-id", "--sha"}
+OPTIONAL_VALUED = {"--only"}
 
 
 def usage(problem):
     print(f"backfill-candidates.sh: {problem}", file=sys.stderr)
     print("usage: backfill-candidates.sh --repo <owner/repo> --project-id <id> "
-          "--sha <synced SHA> [--labelled]", file=sys.stderr)
+          "--sha <synced SHA> [--labelled] [--only <n,n,…>]", file=sys.stderr)
     sys.exit(2)
 
 
@@ -28,7 +30,7 @@ def parse(argv):
             options[flag] = True
             index += 1
             continue
-        if flag not in VALUED:
+        if flag not in VALUED | OPTIONAL_VALUED:
             usage(f"unknown argument {flag}")
         if index + 1 >= len(argv):
             usage(f"{flag} needs a value")
@@ -41,7 +43,20 @@ def parse(argv):
         usage(f"--repo {options['--repo']} is not <owner>/<name>")
     if not SHA.fullmatch(options["--sha"]):
         usage(f"--sha {options['--sha']} is not 7-40 lowercase hex")
+    if "--only" in options:
+        options["--only"] = only_numbers(options["--only"], options["--labelled"])
     return options
+
+
+def only_numbers(value, labelled):
+    """The set of issue numbers `--only` names; any entry not `[1-9][0-9]*` is a usage error."""
+    if not labelled:
+        usage("--only needs --labelled")
+    entries = value.split(",")
+    for entry in entries:
+        if not ONLY_ENTRY.fullmatch(entry):
+            usage(f"--only {value!r} is not a comma-separated list of issue numbers")
+    return {int(entry) for entry in entries}
 
 
 def run(*command):
@@ -83,6 +98,7 @@ def main():
     options = parse(sys.argv[1:])
     repo, project_id, sha = options["--repo"], options["--project-id"], options["--sha"]
     labelled = options["--labelled"]
+    only = options.get("--only")
     if labelled:
         listing = ("gh", "issue", "list", "-R", repo, "--label", NEEDS_CONTRACT, "--state", "open",
                    "--limit", "1000", "--json", "number,title,body,labels")
@@ -90,7 +106,10 @@ def main():
         listing = ("gh", "issue", "list", "-R", repo, "--state", "open", "--label", "type:coding",
                    "--limit", "1000", "--json", "number,title,body,labels")
     candidates = []
-    for issue in sorted(json.loads(run(*listing)), key=lambda issue: issue["number"]):
+    listed = json.loads(run(*listing))
+    if only is not None:
+        listed = [issue for issue in listed if issue["number"] in only]
+    for issue in sorted(listed, key=lambda issue: issue["number"]):
         labels = [label["name"] for label in issue.get("labels") or []]
         failed = NEEDS_CONTRACT in labels and failed_at_sha(repo, issue["number"], sha)
         skip, status = None, None
@@ -98,7 +117,7 @@ def main():
             skip = "unchanged-failure"
         else:
             status = status_of(repo, issue["number"], project_id)
-            if status in IN_FLIGHT:
+            if status in IN_FLIGHT and only is None:
                 skip = "in-progress"
         candidates.append({"number": issue["number"], "title": issue["title"],
                            "body": issue["body"], "labels": labels, "status": status,

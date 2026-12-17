@@ -1,0 +1,9 @@
+preamble --issue 7 --project example-org/4
+run-lock acquire
+gh issue view 7
+find-blocking-decision example-org/demo --issue 7 --pr 12 --spec-ref REQ-1
+pr-loop start example-org/demo 12 --project example-org/4 --model sonnet
+pr-loop --wait
+item-outcome example-org/demo --pr 12
+gh issue view 7
+run-lock release

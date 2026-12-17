@@ -2,8 +2,8 @@
 name: kp-audit-alignment
 description: Audit the built system bottom-up against its spec — for one REQ area, one milestone, one requirement contract or all of it — tracing merged PRs to their items and REQs, reconstructing each unit's as-built behaviour blind from its code, comparing it with the requirements, cross-cutting sections and goal frame, rolling the units up against the goals' targets, quality priorities and non-goals, verifying every finding read-only, and filing only confirmed gaps as normal items. Reports in a closed type:audit issue in the spec repo; --dry-run prints the report and files nothing. Manual-only.
 disable-model-invocation: true
-argument-hint: --spec-repo <owner/repo> [--milestone M<n> | --area <REQ-AREA> | --contract REQ-<AREA>-<nnn> | --all] [--repo <target-repo>] [--code-root <path>] [--dry-run]
-allowed-tools: Bash(~/.claude/skills/kp-gh-lib/scripts/ensure-labels.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/repo-code.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-merge.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-tag.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/audit-prev.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/file-audit.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-gate.sh:*)
+argument-hint: --spec-repo <owner/repo> [--milestone M<n> | --area <REQ-AREA> | --contract REQ-<AREA>-<nnn> | --all] [--repo <target-repo>] [--code-root <path>] [--dry-run] [--full]
+allowed-tools: Bash(~/.claude/skills/kp-gh-lib/scripts/ensure-labels.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/repo-code.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-merge.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-tag.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/audit-prev.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/file-audit.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-gate.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/find-marker.sh:*)
 ---
 
 # Audit the built system against its spec
@@ -37,13 +37,14 @@ same report is printed and nothing is filed.
    - The scope: exactly one of `--milestone M<n>`, `--area <REQ-AREA>`,
      `--contract REQ-<AREA>-<nnn>` or `--all`; none given means `--all`, more than one →
      stop naming them. `--contract <name>` scopes the audit to one requirement: `<name>`
-     is a REQ id (e.g. `REQ-EXPORT-001`, the export contract), and the run traces its area
+     is a REQ id (e.g. `REQ-ORDER-001`, the order contract), and the run traces its area
      and keeps only that REQ.
    - `--repo <target-repo>` — passed to `trace-matrix.sh` unchanged.
    - `--code-root <path>` — the local clone of the target repo. Required unless every
      unit is routed through `requirementRepos` (§2.2 finds out). Only record the path
      here; §0.3 turns it into the code root.
    - `--dry-run` — trace, reconstruct, compare, verify and print the report; file nothing.
+   - `--full` — run a full round even when a previous round exists (§0.7).
 3. **Repo guard.** Run from a checkout of the spec repo:
    `git remote get-url origin` must name `--spec-repo` (compare `<owner>/<name>`
    case-insensitively, ignoring the `https://github.com/` / `git@github.com:` form and a
@@ -90,6 +91,22 @@ same report is printed and nothing is filed.
    both files are then empty (`prev.json` is `{}`). Exit `1` or `2` **stops** the run
    with its message. §8.2's progress section reads `prev.json` (its `|` lines are the
    previous `## Findings` table); §4.2 and §5 read `prev-refuted.md`.
+7. **Round mode.** The round is **`full`** when any of these holds, and **`delta`**
+   otherwise:
+   1. §0.6 found no previous round;
+   2. `--full` was given;
+   3. `prevSpecSha` is null, or not a commit in the spec checkout after §0.3's fetch
+      (`git -C <spec checkout> cat-file -e <prevSpecSha>^{commit}` fails);
+   4. the previous `audit-shas:` line — the first line of `<run-dir>/prev-refuted.md` —
+      lacks a SHA for a repo in this matrix's `shas`, or that SHA is not a commit in the
+      repo's clone (`git -C <clone> cat-file -e <sha>^{commit}` fails).
+
+   Conditions 1–3 are checked here. Condition 4 needs the matrix and the clones, so it is
+   checked right after §2.1's clone checks; the mode is final from then on, and nothing
+   before that point depends on it. A full round runs every step exactly as written. A
+   delta round rechecks the previous round's findings and compares only what changed
+   between the previous round's SHAs and this round's (§4.1, §4.2, §5), so a round after
+   the first stops re-sampling unchanged code.
 
 ## 1. Trace
 
@@ -124,12 +141,13 @@ header documents each.
    A failure **stops the run before any subagent** — on `--dry-run` too — with
    `clone check failed: <repo> at <path>: <the failed check>`. From here on every read
    and diff is of the `shas` commit (`git -C <path> show|grep|ls-tree|diff <sha>`), never
-   the working tree, as `kp-sync-spec-tasks` §3 reads.
+   the working tree, as `kp-sync-spec-tasks` §3 reads. When §0.7 left the round `delta`,
+   check its condition 4 now; the round mode is final after it.
 2. **Split the scope.**
 
    ```
    ~/.claude/skills/kp-audit-alignment/scripts/units.py <run-dir>/matrix.json \
-     --clone <repo>=<path> … [--contract <id>] > <run-dir>/units.json
+     --clone <repo>=<path> … [--contract <id>] [--max-files <n>] > <run-dir>/units.json
    ```
 
    One unit per REQ area per owning repo — an `--all` run covers every area; a
@@ -140,10 +158,17 @@ header documents each.
    path joins the unit of the same repo whose paths share its longest directory prefix;
    one sharing none is **not audited**, and so is each `noSpecRef` item — both lists go
    in the report. A unit with no paths (every REQ uncovered) skips §3: its as-built
-   description is "nothing traced", and §4 still runs.
-3. **Cache.** Each unit's as-built description lives at
-   `~/.claude/skills/kp-gh-lib/state/audit/<spec-repo>/<repo>/<cacheKey>.md` (local,
-   gitignored). Its **header** is its leading lines that start with `built-at:`,
+   description is "nothing traced", and §4 still runs. Each unit also lists its
+   **parts** (`units.json` `parts`): a unit of at most `--max-files` files (default 40)
+   is one part keyed by its `cacheKey`; a larger one is split by directory into parts
+   of at most that many files, keyed `<cacheKey>.p1`, `<cacheKey>.p2`, …, so each
+   reconstruction reads a bounded set and the unit's description covers all of it.
+3. **Cache.** The cache works **per part** (§2.2): each part's as-built description
+   lives at `~/.claude/skills/kp-gh-lib/state/audit/<spec-repo>/<repo>/<part key>.md`
+   (local, gitignored), and everything below — header, `N`, changed list, outcome —
+   uses the part's own `pathsHash`, `paths` and `untraced`; "unit" in this step means
+   part. A one-part unit's part key is its `cacheKey`, so its file is unchanged. A cache
+   file whose part key no longer exists (a unit split differently) is left alone. Its **header** is its leading lines that start with `built-at:`,
    `paths-hash:` or `updates:`; the description is everything after them. §3 writes the
    header `built-at: <sha>`, `paths-hash: <pathsHash>` (from `units.json`: the hash of
    the path list the description was built from), `updates: <n>`, then a blank line, then
@@ -162,8 +187,8 @@ header documents each.
      failing (`built-at` not a commit in the clone), more than `ceil(0.2 × N)` files
      changed, or `updates:` at 4 — so at least every fifth build reads everything.
 
-   `update` and `rebuild` units are **stale**. A unit with no paths skips §3 (§2.2) and
-   its cache file, if any, is left alone. After a rebuild the header is `built-at:` the
+   `update` and `rebuild` parts are **stale**. A part with no files — a unit with no
+   paths — skips §3 (§2.2) and its cache file, if any, is left alone. After a rebuild the header is `built-at:` the
    new `<sha>`, `paths-hash:` the unit's `pathsHash`, `updates: 0`. After an update it is
    `built-at:` the new `<sha>`, `paths-hash:` unchanged, `updates:` the previous value plus one.
    An update subagent that returns nothing usable — no reply, or one without the five
@@ -171,9 +196,11 @@ header documents each.
    update's patch is read in full; the file-count cap is the only size gate.
    Record per unit `cache: reused (built-at <sha>)`,
    `cache: updated (from <built-at>, <n> files changed)` (`<n>` the line count of the
-   changed list) or `cache: rebuilt` for the report.
+   changed list) or `cache: rebuilt` for the report. A multi-part unit records instead
+   `cache: <k> parts: p1 <outcome>, p2 <outcome>, …`, each outcome `reused`,
+   `updated (<n> files)` or `rebuilt`.
 
-## 3. Blind reconstruction (stale units only)
+## 3. Blind reconstruction (stale parts only)
 
 A **launch point** is a step at which a set of subagents is due; there they are
 launched together. The run issues them in messages of `Agent` calls,
@@ -184,10 +211,10 @@ issued there has returned, so a launch point with more than four subagents spans
 messages. The run has five, in order: L1 here, L2 at §4.2 (with §5's roll-up), L3
 at §6, and L4 (drafting) and L5 (cold readers) at §7.4.
 
-For each stale unit, one foreground, read-only `Agent` subagent, type **`Explore`**, all
-of them launched together at L1. Its prompt holds **only** the code: the repo, the clone
-path, the `shas` commit and the unit's path list (paths plus untraced paths), written to
-`<run-dir>/<cacheKey>-paths.txt`. It is given **no spec input** — no REQ text, no goal,
+For each stale **part** (§2.3), one foreground, read-only `Agent` subagent, type
+**`Explore`**, all of them launched together at L1. Its prompt holds **only** the code:
+the repo, the clone path, the `shas` commit and the part's path list (its paths plus
+untraced paths), written to `<run-dir>/<part key>-paths.txt`. It is given **no spec input** — no REQ text, no goal,
 no item body or title, no spec path, no finding — so the description records what the
 code does, not what it was meant to do. The prompt:
 
@@ -202,10 +229,10 @@ code does, not what it was meant to do. The prompt:
 > knobs** (schedules, rate limits, timeouts, batch sizes, retention periods — each with
 > its value and where it is set). At most 1,500 words.
 
-For an `update` unit, write three run-dir files first:
-`<run-dir>/<cacheKey>-previous.md` (the cache file's description, header stripped),
-`<run-dir>/<cacheKey>-changed.txt` (the changed list) and
-`<run-dir>/<cacheKey>-diff.patch` (`git -C <clone> diff <built-at> <sha> -- <the unit's
+For an `update` part, write three run-dir files first:
+`<run-dir>/<part key>-previous.md` (the cache file's description, header stripped),
+`<run-dir>/<part key>-changed.txt` (the changed list) and
+`<run-dir>/<part key>-diff.patch` (`git -C <clone> diff <built-at> <sha> -- <the part's
 paths and untraced paths>`). Its prompt is the one above with "any document outside that
 list" amended to "any document outside that list other than `<previous file>`,
 `<changed file>` and `<patch file>`", and then adds:
@@ -217,10 +244,11 @@ list" amended to "any document outside that list other than `<previous file>`,
 > in the changed list from the code at `<sha>`, re-reading every `path:line` you keep at
 > `<sha>` (line numbers move), and dropping any claim you can no longer ground.
 
-It is still given no spec input. A `rebuild` unit's prompt is unchanged. An update reply
+It is still given no spec input. A `rebuild` part's prompt is unchanged. An update reply
 with nothing usable is re-run as a rebuild (§2.3), and §4 waits for that subagent too.
+The prompts and the 1,500-word cap apply per part.
 
-Save the reply to the unit's cache file under the header §2.3 gives for its outcome.
+Save the reply to the part's cache file under the header §2.3 gives for its outcome.
 
 ## 4. Compare
 
@@ -234,12 +262,30 @@ Save the reply to the unit's cache file under the header §2.3 gives for its out
    <run-dir>/<cacheKey>-context.md --repo <spec-repo> > <run-dir>/<cacheKey>-spec.txt` —
    the same blocks a builder gets, the goal frame included. Exit `3` still prints the
    rest; note each unresolved line in the report. Exit `1` or `2` → stop.
+
+   **Delta files** (a delta round only, §0.7). After writing each unit's context, also
+   write, where `<prev sha>` is the unit's repo's SHA in the previous `audit-shas:` line
+   and `<prev spec SHA>` is `prevSpecSha`:
+   - `<run-dir>/<cacheKey>-delta.txt` — `git -C <clone> diff --name-only <prev sha> <sha>
+     -- <the unit's paths and untraced paths>`;
+   - `<run-dir>/<cacheKey>-delta.patch` — the same diff without `--name-only`;
+   - `<run-dir>/<cacheKey>-spec-delta.txt` — `git -C <spec checkout> diff --name-only
+     <prev spec SHA> <spec SHA> -- <the files of the context's spec: lines>`;
+   - `<run-dir>/<cacheKey>-spec-delta.patch` — the same diff without `--name-only`.
+
+   A unit with no paths gets an empty `-delta.txt` and `-delta.patch`, with no `git diff`
+   call. A unit is **unchanged** when all of these hold: §2.3 classified it `reused`
+   (every part, for a multi-part unit), or it has no paths; its `-delta.txt` is empty; its
+   `-spec-delta.txt` is empty. Otherwise it is **changed** — so a unit with a missing
+   cache file or a changed path list is always changed. An unchanged unit is `reused`,
+   so §3 already gave it no reconstruction subagent.
 2. **One foreground `Agent` subagent, type `Plan`, per unit.** Step 1 runs unit by unit
    and finishes for every unit first; then the compare subagents and §5's roll-up are
    launched together at L2, the roll-up in the first message — it reads only the cache
    files and the goal frame, which exist by then, never a compare result. Each compare
-   subagent gets the paths of the as-built description and the spec context, the unit's repo, clone and `shas` commit,
-   and the charge:
+   subagent — still one per unit — gets the paths of the as-built description (the cache
+   files of **every part** of the unit) and the spec context, the unit's repo, clone and
+   `shas` commit, and the charge:
 
    > Compare the as-built description with the spec context. Classify every difference
    > as exactly one of: `missing` (the spec requires it, the code does not do it),
@@ -258,7 +304,10 @@ Save the reply to the unit's cache file under the header §2.3 gives for its out
    > `git -C <clone> grep -n <pattern> <sha> -- <paths>` — and record the pattern and its
    > empty result as the evidence. Every other kind keeps its `path:line` evidence. A
    > candidate of any kind you cannot ground in a code read goes under a separate
-   > **Unverified** heading in your reply, not among the findings.
+   > **Unverified** heading in your reply, not among the findings. Each such candidate
+   > carries the same fields as a finding — the kind, one sentence, the REQ it concerns
+   > (or `none`), the spec anchor — plus the paths you looked at and what you could not
+   > find there.
    >
    > `<prev-refuted file>` holds the previous round's `refuted:` lines after its
    > `audit-shas:` line (empty on a first round); each reads `refuted: <kind> <key> ·
@@ -284,17 +333,60 @@ Save the reply to the unit's cache file under the header §2.3 gives for its out
    spec checkout path, the spec SHA and the prev spec SHA (§0.6), the path of
    `spec-index.json`, the unit's `<cacheKey>-context.md` and a clone path for every repo
    in the matrix's `shas` (the §2.1 clones), since a line's repo can differ from the
-   unit's. Only the reply's findings go to §6; its Unverified candidates and its
-   Previously refuted, unchanged ones go to the report (§8.2). The narrowness is
+   unit's. The reply's findings and its Unverified candidates go to §6, the latter
+   marked `ungrounded`; only its Previously refuted, unchanged ones go straight to the
+   report (§8.2). The narrowness is
    accepted: a change outside the line's paths and the unit's context files does not
    release a held-back candidate; the report's Refuted block keeps it visible to the
    operator every round.
 
+   **Delta round** (§0.7). A compare subagent is launched only for a changed unit
+   (§4.1). Its prompt also gets the unit's four delta files, and its charge adds this,
+   where `<delta file>` is `<cacheKey>-delta.txt`, `<delta patch>` is
+   `<cacheKey>-delta.patch` and `<spec delta patch>` is `<cacheKey>-spec-delta.patch`
+   (`<cacheKey>-spec-delta.txt` is passed for reference only):
+
+   > This is a delta round. Raise a difference as a finding only when its `path:line`
+   > evidence is in a file listed in `<delta file>`, or the spec text it rests on is
+   > changed in `<spec delta patch>`. A `missing` difference counts only when the spec
+   > text requiring it is changed in `<spec delta patch>`, or a hunk of `<delta patch>`
+   > removed the implementation. Any other difference you notice goes under an
+   > **Outside delta** heading, one line each with its `path:line` or spec anchor, and
+   > not among the findings.
+
+   Outside delta lines go to the report only (§8.2), never to §6 or §7. This is
+   intended: a defect outside the delta is visible in every report and is filed only by
+   a `--full` round.
+
+   **Recheck** (a delta round only). One more foreground, read-only `Agent` subagent,
+   type `Plan`, issued in the first L2 message; it is skipped when the previous round's
+   Findings table has no data row. Its input: the previous round's findings — from
+   `<run-dir>/prev.json` `lines`, the data rows of the table whose header row is
+   `| kind | finding | evidence (path:line · anchor) | filed / linked |`, or that row
+   with ` gating |` appended (a `--milestone` round, §8.2) (not the header
+   or `|---` rows, and no other table) — the clone and `shas` commit of every repo, the
+   spec checkout and spec SHA, and the path of `spec-index.json`. `unfiled:` lines are not
+   rechecked: they carry no evidence, and a full round re-finds them. The charge:
+
+   > For each previous finding, read the code at the `shas` commit and the spec at the
+   > spec SHA, and return `resolved` (with the `path:line` or spec anchor that shows it)
+   > or `persisting`. Return a `persisting` one in the compare form: the kind, one
+   > sentence, the REQ it concerns (read from the row's evidence anchor, or `none`), its
+   > current `path:line` evidence and the spec anchor. Read-only: no edits, no GitHub
+   > writes.
+
+   **Persisting findings.** The top level merges a `persisting` finding with a compare or
+   roll-up finding of the same key and the same defect (by meaning) into one. Each
+   `persisting` finding then goes through §6 at L3 like any finding — assigned to the
+   verify subagent of the unit whose REQs hold its REQ, or to the `goal-risk` one when
+   its REQ is `none` — and, once confirmed, through §7, where §7.3's dedup links its
+   still-open item or a new one is filed.
+
 ## 5. Goal roll-up
 
 One foreground `Agent` subagent, type **`Plan`**, sees only the units' as-built
-descriptions (their cache files), the goal frame (the `goal-frame` block of any
-`<cacheKey>-spec.txt`, copied to `<run-dir>/goal-frame.md`) and §4.2's hold-back inputs
+descriptions (the cache files of every part of every unit), the goal frame (the
+`goal-frame` block of any `<cacheKey>-spec.txt`, copied to `<run-dir>/goal-frame.md`) and §4.2's hold-back inputs
 (`<run-dir>/prev-refuted.md` and the rest, no context file). It is issued at the §4.2
 launch point, in its first message. It checks, across units:
 
@@ -308,24 +400,60 @@ launch point, in its first message. It checks, across units:
 Every problem it finds is a `goal-risk` finding, with the goal's `G-<n>` (or the priority
 or non-goal it breaks), the REQ whose behaviour or default it turns on (or `none`), and
 the `path:line` evidence from the descriptions. It applies §4.2's grounding and
-hold-back to its candidates — a candidate it cannot ground goes under **Unverified** —
+hold-back to its candidates — a candidate it cannot ground goes under **Unverified**,
+carrying the same fields as in §4.2 —
 with one difference: the spec file a `refuted:` line's release is checked against is the
 goal frame's file (the path in the `goal-frame` block's header), not a context file.
-Only its findings go to §6.
+Its findings and its Unverified candidates, marked `ungrounded`, go to §6.
+
+**Delta round** (§0.7). The roll-up runs only when at least one unit is changed (§4.1)
+or the goal frame's file differs between the prev spec SHA and the spec SHA
+(`git -C <spec checkout> diff --name-only <prev spec SHA> <spec SHA> -- <goal frame's
+file>` prints it). It then also gets every changed unit's four delta files, and this
+restriction: a finding must have at least one `path:line` in a file on a `-delta.txt`
+list, or turn on goal-frame text that changed between those two SHAs; one such file is
+enough for a cross-unit finding. Anything else goes under an **Outside delta** heading,
+one line each with its `path:line` or goal anchor, and reaches only the report (§8.2),
+never §6 or §7.
 
 ## 6. Verify
 
 Every finding from §4–§5 is checked before it counts, `kp-check` §1–§3 style: one
 foreground read-only `Plan` subagent per unit (plus one for the `goal-risk` findings),
-all of them launched together at L3, gets that unit's findings, each restated as a
+all of them launched together at L3, gets that unit's findings and its `ungrounded`
+candidates (the `goal-risk` one gets the roll-up's), each restated as a
 **falsifiable question** with what would prove it true and what would prove it false,
 and checks each by reading the code at the
 `shas` commit, grepping, and running targeted tests when the clone can run them without
-writes. It returns per finding `confirmed`, `not-an-issue` (with the falsifying
+writes. A unit with `ungrounded` candidates and no findings still gets its verify
+subagent, and so does the `goal-risk` one. It returns per finding `confirmed`, `not-an-issue` (with the falsifying
 observation) or `inconclusive` (with what is missing).
 A `not-an-issue` or `inconclusive` verdict names the repo and the paths its observation rests on.
 Only `confirmed` findings go on; the others become `refuted:` lines in the report (§8.2)
-and are dropped.
+and are dropped. An `ungrounded` candidate's verdict is handled the same way except
+`inconclusive`: `confirmed` makes it a confirmed finding, routed by §7 like any other;
+`not-an-issue` makes it a `refuted:` line with that verdict; `inconclusive` makes it a
+`refuted:` line with verdict `unverified` (not `inconclusive`), naming the repo and
+paths, so §4.2's hold-back keeps it from being raised again while its paths and spec are
+unchanged. An ordinary finding's `inconclusive` verdict stays `inconclusive`.
+
+**Gating** (a `--milestone M<k>` run only). Each verify subagent also returns, with every
+`confirmed` verdict, `gating: yes` or `gating: no` and one sentence of reason: whether
+the fix has to land before M<k> counts as done. Its prompt gives it the rule in full:
+
+- `spec-stale`, and `extra` marked `keep` → always `gating: no` (the fix is spec text
+  only).
+- `goal-risk` → always `gating: yes`.
+- `missing`, `divergent`, and `extra` marked `remove` → `gating: no` only when the whole
+  fix would touch nothing but code comments, documentation files, log statements or the
+  wording of a message, and would change no behaviour that an acceptance criterion of
+  the finding's REQ, or a goal's target, observes; otherwise `gating: yes`. In doubt,
+  `gating: yes`.
+
+A `confirmed` verdict returned without a `gating:` value counts as `gating: yes`. The
+value routes the finding in §7.2 and §7.5; the reason goes into the §8.2 Findings
+table's `gating` cell after the value (`yes — <reason>` or `no — <reason>`) and nowhere
+else. A run without `--milestone` asks for no gating verdict.
 
 ## 7. Route (skipped on `--dry-run`)
 
@@ -339,7 +467,12 @@ and are dropped.
 2. **Group.** A finding's **key** is its REQ id, or its `G-<n>` when it names no REQ.
    Group the confirmed findings by (filing repo, §7.1 route, key); each group becomes
    **one** item that lists every finding in it with its evidence, so no confirmed finding
-   is left unfiled behind a sibling on the same REQ.
+   is left unfiled behind a sibling on the same REQ. A `--milestone` run groups by
+   (filing repo, §7.1 route, key, gating) instead, so a group never mixes gating and
+   non-gating findings: every finding in a group shares its §6 gating by construction,
+   and a group is **non-gating** when its findings are. A non-gating group's `<group>`
+   file name (step 4) gains a `-minor` suffix, so it never collides with the gating group
+   of the same key.
 3. **Dedup in the filing repo**, never the target repo by default, against issues that
    existed before this run: run **every** group's search before the first create, so
    neither an item this run files nor search-index lag decides the outcome. A REQ key
@@ -350,14 +483,18 @@ and are dropped.
    `audit-finding '<kind> <key>' --state all` returns it) — the closed items this audit
    traced are the work under audit, never
    duplicates. A matched group is linked in the report, not refiled, and is not listed in
-   `audit-filed:`.
+   `audit-filed:`. A non-gating group (step 2) matched to an existing open item is
+   linked in the report the same way, and that item is not re-parented; when a gating
+   and a non-gating group of the same key match the same open item, both are reported
+   as linked to it.
 4. **Draft** one item per unmatched group per `~/.claude/skills/kp-gh-lib/NOTES.md`
    § *Creating an item* — one `type:` label, a `model:*` tier on a coding item, the
    `[<REPO-CODE>] ` prefix and `repo:<name>` label — the `code` and `label`
    `~/.claude/skills/kp-gh-lib/scripts/repo-code.sh <filing repo>` prints — and the
    `__ISSUE__` substitution for a pasteable prompt, which step 5's `create-item.sh` does. **Body rules:** every body
    starts with the human-only fence (NOTES § *Human-only fence*) and carries, outside it,
-   one `audit-finding: <kind> <key>` line per kind in the group and a `spec-ref:` the
+   one `audit-finding: <kind> <key>` line per kind in the group — next to them, on a
+   non-gating group (step 2), the line `audit-gating: no` — and a `spec-ref:` the
    family's readers resolve: the REQ id, or for a `G-<n>` key the goals section's key
    (derived as `kp-sync-spec-tasks` §1 derives a key) with `serves: G-<n>` beside it —
    never `spec-ref: G-<n>`; a pasteable prompt writes the literal `__ISSUE__` where the
@@ -369,7 +506,8 @@ and are dropped.
      coding-repo route, `decision` for a spec-repo route. Each group's body is drafted by
      one foreground, read-only `Agent` subagent, type `Plan` (no edits, no file writes,
      no GitHub writes), which drafts that type and no other. Its prompt holds:
-     - the group's findings with their evidence, and the type to draft;
+     - the group's findings with their evidence, the type to draft, and whether the
+       group is non-gating;
      - the route from §7.1 (coding item in `<repo>`, or decision in the spec repo);
      - the path of the unit's `<cacheKey>-spec.txt` (the goal frame included), the
        unit's repo, clone and `shas` commit, the spec repo and spec SHA, and the
@@ -391,7 +529,8 @@ and are dropped.
      body. The top level splits the reply at the first `---` line and writes the title
      to `<run-dir>/<group>.title` and the body to `<run-dir>/<group>.md`, where `<group>`
      is `<filing repo name>-<route>-<key>` — the repo name without its owner, the §7.1
-     route, the group key — e.g. `shop-api-coding-REQ-API-006` or
+     route, the group key, and `-minor` for a non-gating group (step 2) — e.g.
+     `shop-api-coding-REQ-ORDER-006`, `shop-api-coding-REQ-ORDER-006-minor` or
      `shop-spec-decision-G-3`. Only the top level writes files; it adds the
      `[<REPO-CODE>] ` prefix, the labels and a coding item's `model:*` tier as step 5
      does. The drafting subagents are issued at L4, in messages of at most four
@@ -451,7 +590,20 @@ and are dropped.
    §1.6 never builds it and resolves it only once answered. A board with no `Ready`
    option makes the script skip the status step, reported like any other `skipped` step. With `--milestone`, pass `--link-under` that
    milestone's epic (`scope.epics` in the matrix; the one in the filing repo, else the
-   first), which links it as a sub-issue there. Without `--milestone`, the script places
+   first), which links it as a sub-issue there — for a gating group. A non-gating group
+   (step 2) of a `--milestone M<k>` run is linked with `--link-under` the **next
+   milestone's epic** instead: before its first create, once per run, list
+   `~/.claude/skills/kp-gh-lib/scripts/find-marker.sh <spec-repo> spec-ref --any-value
+   --scope owner --label type:epic` (open epics in any repo of the owner) and take the
+   hit whose value is `milestone:M<j>` with the lowest j > k (numeric), ties by repo
+   then number — the rule `audit-close-move.sh` step 1 uses. A lookup that exits
+   non-zero finds none. Its report line is `milestone: M<j> (non-gating, under
+   <owner/repo>#<epic>)`, built from that lookup, since `--link-under` prints no
+   placement; when `create-item.sh` reports the `link` step in `skipped`, the line is
+   `no milestone — sub-issue link failed`. With no such epic, the item is linked under
+   M<k>'s epic like a gating one, and its report line is `no next milestone — filed
+   under M<k>`. With no project named, the lookup is not run and the item is filed like
+   a gating one, with the no-project report line below. Without `--milestone`, the script places
    it per NOTES § *Every new item has a milestone*, with no `--origin` (a group can trace
    to several merged items, and the current milestone is where new work belongs).
    Exit `1` means nothing was created: report it. Keep each item's report line from
@@ -470,6 +622,7 @@ and are dropped.
 
    ```
    audit-unit: <unit>
+   audit-round: full | delta since <spec-repo>#<n>   ← §0.7's mode; <n> the previous round §0.6 found
    audit-shas: <spec-repo>@<spec SHA> <repo>@<sha> …
    code refs: <repo>@<branch> …               ← from the matrix `refs`; a §0.3 no-ref reason follows it
    audit-filed: <owner/repo>#<n> …            ← `audit-filed: none` when nothing was filed
@@ -478,20 +631,24 @@ and are dropped.
    covered <n> · uncovered <n> (<REQ ids>) · noServes <items> · noSpecRef <items>
 
    ## Units
-   | unit | repo@sha | REQs | items | paths | untraced joined | cache |
+   | unit | repo@sha | REQs | items | paths | untraced joined | cache | delta |   ← cache: §2.3's per-unit value; delta: §4.1's
    (then, per unit, a <details> listing its paths and untraced paths)
 
    ## Not audited
    paths per repo (untraced, sharing no directory with any unit); items with no spec-ref
 
    ## Findings
-   | kind | finding | evidence (path:line · anchor) | filed / linked |
-   confirmed <n> · not-an-issue <n> · inconclusive <n> · unverified <n> · held back <n>
+   | kind | finding | evidence (path:line · anchor) | filed / linked | gating |   ← `gating` on a `--milestone` run only
+   confirmed <n> · not-an-issue <n> · inconclusive <n> · unverified <n> · held back <n> · outside delta <n> · non-gating <n>   ← ` · non-gating <n>` on a `--milestone` run only
    unfiled: check could not run — <title> (exit <code>)   ← one per §7 unfiled finding
    <details><summary>Refuted</summary>
 
    refuted: <kind> <key> · <not-an-issue|inconclusive|unverified> · <one sentence> · <owner/repo>: <path[:line]>, … · <falsifying observation, or what is missing>
    refuted: … · carried   ← each previous line that held a candidate back this round
+   </details>
+   <details><summary>Outside delta</summary>
+
+   <one Outside delta line>   ← each §4.2 and §5 Outside delta line, as returned
    </details>
 
    ## Progress since previous round
@@ -507,21 +664,36 @@ and are dropped.
    <token row>
    ```
 
-   The Refuted block has one `refuted:` line per non-confirmed candidate: §4.2's and §5's
-   Unverified candidates (verdict `unverified`) and §6's `not-an-issue` and
-   `inconclusive` verdicts; `G-<n>` keys and findings with no REQ use the same form. It
+   The Refuted block has one `refuted:` line per non-confirmed candidate: §6's
+   `not-an-issue` and `inconclusive` verdicts, and the `ungrounded` candidates §6 could
+   not decide (verdict `unverified`); `G-<n>` keys and findings with no REQ use the same form. It
    then copies, once, every previous-round line that held a candidate back this round,
    with ` · carried` appended (a line already ending in ` · carried` is copied as it is),
-   so the chain continues across rounds. `unverified <n>` counts Unverified candidates;
+   so the chain continues across rounds. `unverified <n>` counts the `ungrounded`
+   candidates §6 could not decide and `inconclusive <n>` only ordinary findings; an
+   `ungrounded` candidate §6 confirmed or refuted counts under `confirmed` or
+   `not-an-issue`;
    `held back <n>` counts candidates put under Previously refuted, unchanged —
    candidates, not lines: two candidates matching one line count two.
+   `outside delta <n>` counts the lines in the Outside delta block, which are never
+   filed. On a `--milestone` run each Findings row's last cell, `gating`, is §6's value
+   and reason (`yes — <reason>` or `no — <reason>`), and `non-gating <n>` counts the
+   confirmed findings §6 marked `gating: no`; a run without `--milestone` has neither.
+   The Units table's `delta` column reads `unchanged`, or `<n> code · <m> spec
+   files` (the line counts of the unit's `-delta.txt` and `-spec-delta.txt`) for a
+   changed unit, and `—` in a full round; the `cache` column is unchanged, so an
+   unchanged unit shows `reused (built-at <sha>)`.
 
 3. **File it** (not on `--dry-run`) — one call, with the report written to
    `<run-dir>/report.md` carrying `__TOKENS__` in place of the row:
    `~/.claude/skills/kp-gh-lib/scripts/file-audit.sh --repo <spec-repo> --title "Audit
    <unit> <YYYY-MM-DD>" --body-file <run-dir>/report.md --tokens "<run start>"
-   "<!-- kp-audit-alignment:token-usage -->"`. It ensures the `type:audit` label, files
-   the issue, fills `__TOKENS__` with this run's token row (best-effort) and closes it
+   "<!-- kp-audit-alignment:token-usage -->" --project <owner>/<number>`, where
+   `--project` is the `project` the spec checkout's `.claude/spec-sync.json` names (read
+   in §0.3; the board §7.5 and §8.4 use) and is dropped when none is named. It ensures
+   the `type:audit` label, files the issue, fills `__TOKENS__` with this run's token row
+   (best-effort), closes it and, with `--project`, adds it to that board with Status
+   `Done` (best-effort; it is still never placed in a milestone)
    (`kp-gh-lib/SKILL.md` § *`file-audit.sh`*); `<n>` below and in the final
    output is the `number` it prints. A non-zero exit is reported as `report not filed —
    <stderr line>`.
@@ -531,7 +703,9 @@ and are dropped.
    --project <owner>/<number> M<k>`, then — only when it exits `0` —
    `~/.claude/skills/kp-gh-lib/scripts/milestone-tag.sh --project <owner>/<number> M<k>`.
    The report this run just filed may be the audit that makes M<k> done, so both follow
-   it: the merge brings each code repo's `release/M<k>` into its default branch
+   it — a delta round (§0.7) counts for the audit gate exactly as a full round does, its
+   report carrying the same `audit-unit:` and `audit-filed:` lines. The merge brings each
+   code repo's `release/M<k>` into its default branch
    (`kp-gh-lib/NOTES.md` § *Audit gate* → *Milestone branch*), so the tag lands on the
    merge commit; a milestone that is still not done prints `not-done M<k>` from each and
    changes nothing. Both scripts' stdout lines go into the final printed output below,
@@ -582,7 +756,11 @@ round it is the single line `first round for <unit> — no previous report`. Oth
   `held back`, neither `new` nor `persisting`, and does not enter the verdict below. A
   candidate raised again because its paths or spec changed goes through §6 like any
   other: confirmed, it is `new` (or `persisting` when it matches a previous confirmed
-  finding); refuted, it is a fresh `refuted:` line.
+  finding); refuted, it is a fresh `refuted:` line. In a delta round (§0.7) the classes
+  come from the §4.2 recheck instead: `resolved` and `persisting` are its verdicts (a
+  `persisting` one §6 then refutes counts `resolved`), `report-only carried` is a
+  `persisting` finding whose previous row named no item, and `new` is every confirmed
+  finding that is not a recheck finding.
 - **Verdict.** `converging` when resolved > new and every earlier filed item is closed or
   progressing (In progress / In review, or an open PR closes it); `regressing` when new >
   resolved, or a resolved finding's code area breaks again; otherwise `stalled`. The
@@ -609,5 +787,6 @@ on a `--milestone` run §8.4's milestone merge and tag lines. This
   are the §8.4 milestone merge and the `milestone/M<k>` tag on a milestone the audit
   closes.
 - **One item per group, deduped in the filing repo.** A run files each (filing repo,
-  route, key) group once, listing all its findings; a group an item from before the run
-  already carries is linked, never refiled.
+  route, key) group once — a `--milestone` run each (filing repo, route, key, gating)
+  group — listing all its findings; a group an item from before the run already
+  carries is linked, never refiled.

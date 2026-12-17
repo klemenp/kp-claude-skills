@@ -17,9 +17,10 @@ contract (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Coding item body*) — and t
 context that body names, loaded by `read-context.sh`. Whole spec docs are never read.
 
 Runs **inline (no fork)** on purpose. §9's `report-tokens.sh` sums the session's
-top-level transcript, and a forked skill's turns are written to a subagent transcript it
-never reads, so a fork would report zero tokens (probed on Claude Code 2.1.270).
-`kp-do-gh-task-loop` also greps this skill's headless log for the CLI's usage-limit line,
+top-level transcript, and a forked skill's turns are written to a subagent transcript, which
+it counts only in its `subagents` column, so a fork's own token figures and `total` would
+read zero (probed on Claude Code 2.1.270).
+`task-loop.sh` also greps this skill's headless log for the CLI's usage-limit line,
 which a fork has not been probed to print. The git worktree already isolates the
 filesystem.
 
@@ -121,7 +122,7 @@ usage from it to the end of the run.
    **Never put the ambiguity to the operator as a question and wait
    for an answer.** A headless run (`claude -p`) has no human attached: the question
    goes to stdout, nothing answers it, the run exits 0, and it leaves no GitHub trace
-   — which `kp-do-gh-task-loop` §2, reading state rather than stdout, can only
+   — which `task-loop.sh`'s build phase, reading state rather than stdout, can only
    see as a build failure. **Filing the decision item is how this skill asks.** That
    binds in an interactive run too: even with an operator in the thread who could
    answer immediately, still raise the item and stop, so the run produces the same
@@ -133,7 +134,7 @@ usage from it to the end of the run.
      <spec-ref>` (open issues whose body carries `blocks: <spec-ref>`). If one already exists,
      **reuse it** (skip creation), make sure it is still assigned / prioritised / on
      the board, repair it per `~/.claude/skills/kp-gh-lib/NOTES.md` § *Before raising
-     a human-gated item* when it carries `goal-ref:`, and jump to the stop step below —
+     a human-gated item* when it carries `goal-ref:`, and jump to *Check the edge* below —
      never raise a second decision issue for the same gap on a re-run.
    - **Type it by the nature of the gap:** `type:decision` (needs a binding design
      choice), `type:question` (needs clarification), or `type:conflict` (specs
@@ -160,7 +161,7 @@ usage from it to the end of the run.
      that section's decision comment to `<scratchpad>/decided.md` with `__ISSUE__` and
      add `--decided-body-file <scratchpad>/decided.md` to the call below. The stop below
      is unchanged: the next `kp-do-gh-ready-items` pass resolves the item, and once it
-     closes, `kp-do-gh-task-loop` §1.3 no longer finds it.
+     closes, `task-loop.sh`'s decision check no longer finds it.
    - **Create — one call.** Write the body to a file carrying the literal token
      `__ISSUE__` where its own number goes, create its labels, then:
 
@@ -249,7 +250,7 @@ Never edit the main working tree in place.
 ## 4. Implement → verify (loop)
 
 Work **surgically** inside the worktree: change only what the item requires; match
-existing style; don't refactor unrelated code (operator conventions §3).
+existing style; don't refactor unrelated code.
 
 1. Implement the change to satisfy every acceptance criterion from §1.3.
 2. **Context gap.** If building shows the loaded context is missing something the build

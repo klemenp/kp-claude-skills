@@ -11,7 +11,7 @@ allowed-tools: Read, Grep, Glob, Write, Agent, Bash(gh issue:*), Bash(gh project
 The ad-hoc sibling to `kp-sync-spec-tasks`. Where that skill mints items from spec docs
 and `kp-decompose-gh-task` splits an existing issue, this one takes a **freeform task
 description** straight from the operator and turns it into a **build-ready** GitHub
-item that `do_gh_task` can pick up. It resolves every ambiguity by **asking the
+item that `kp-do-gh-task` can pick up. It resolves every ambiguity by **asking the
 operator** (never inventing an interpretation), assesses whether the work is one
 atomic unit or needs an epic + atomic children, and files the issue(s) with a
 human-only blurb, a body in the coding-item contract, a `model:*` tier label, and
@@ -19,7 +19,7 @@ human-only blurb, a body in the coding-item contract, a `model:*` tier label, an
 
 Runs **inline (no fork)** on purpose: it is interactive and judgement-bearing — the
 clarity loop needs a live thread with the operator, like `kp-resolve-spec-decision` /
-`do_gh_task`. It never touches the working tree; the only side effects are GitHub
+`kp-do-gh-task`. It never touches the working tree; the only side effects are GitHub
 issue/label creation, board adds, and re-parenting a prerequisite pulled forward into an
 earlier milestone (§3.3).
 
@@ -72,8 +72,8 @@ The description is the raw input; the clarity loop turns it into a buildable spe
    `### Verify`; otherwise take the commands the repo's `CLAUDE.md` / README document.
 2. **Resolve every ambiguity by asking the operator.** Anything left unclear,
    contradictory, or unstated that affects **behavior, interface, or scope** is a
-   question for the operator — ask **one targeted question at a time** (global
-   `CLAUDE.md` §1), re-evaluate after each answer, and loop until you can **restate the
+   question for the operator — ask **one targeted question at a time**,
+   re-evaluate after each answer, and loop until you can **restate the
    task with no gaps**. This is the inline analogue of the family's clarity gate:
    because the operator is present, you **ask** rather than raising a `type:decision`
    issue — and you **never invent an interpretation** to avoid asking. When a spec is
@@ -116,7 +116,7 @@ For each `type:coding` item (the single item, or each child):
    `~/.claude/skills/kp-gh-lib/NOTES.md` § *Creating an item* → *Model-tier rubric*;
    the `type:epic` parent gets none.
 2. **Acceptance criteria.** Write concrete, testable obligations — the checklist
-   `do_gh_task` will verify — plus the applicable cross-cutting gates (a11y / perf /
+   `kp-do-gh-task` will verify — plus the applicable cross-cutting gates (a11y / perf /
    security) that apply to this unit. Each takes the contract's form
    `- [ ] <observable outcome> — proof: <test name | command | file/field to inspect>`.
 3. **Blockers.** Determine what must complete first: an existing issue the operator
@@ -125,10 +125,10 @@ For each `type:coding` item (the single item, or each child):
    `~/.claude/skills/kp-gh-lib/NOTES.md` § *Milestone sequencing* (hard invariants),
    checked as below. This item's milestone comes from
    `~/.claude/skills/kp-gh-lib/NOTES.md` § *Every new item has a milestone*. This skill
-   never parents an item under an existing issue — the only parent is an epic this run
-   creates — so each created item, this one or its epic, falls in exactly one case:
+   never parents an item under any other existing issue — the only parent is an epic this
+   run creates, or the existing milestone epic §6.1 reuses in its place — so each created item, this one or its epic, falls in exactly one case:
    - **a milestone epic this run creates** (§1.4): exempt, never passed to the script;
-   - **a child of an epic this run creates**: the script is not run for it. Its
+   - **a child of an epic this run creates or reuses**: the script is not run for it. Its
      milestone is that epic's id when the epic is a milestone epic (the NOTES exception),
      otherwise the epic's script result, inherited through its parent;
    - **an epic this run creates that is not a milestone epic, and a single item created
@@ -219,7 +219,7 @@ are the `code` and `label` that `~/.claude/skills/kp-gh-lib/scripts/repo-code.sh
    <scratchpad>/milestone-current-<owner>-<number>.json`. For the epic parent:
    `--label type:epic` and **no** `model:*` label; a milestone epic also drops the
    `[<REPO-CODE>] ` prefix and the `repo:` label (`--title "<title>" --label type:epic`)
-   and passes `--no-place`. A child of an epic this run creates passes `--link-under
+   and passes `--no-place`. A child of an epic this run creates or reuses passes `--link-under
    <target-repo>#<epic>`, which links it as a sub-issue of the epic instead of placing
    it; an epic that is not a milestone epic, and a single item with no epic, pass
    neither, and the script places them per §3.3. The epic body uses
@@ -287,7 +287,7 @@ headless-loop skill.
   later-milestone one is pulled forward, and build order is never asked.
 - **No working-tree edits.** This skill only creates GitHub issues/labels, adds board
   items and re-parents a prerequisite it pulls forward — no worktree, no code, no spec
-  edits. Implementation is `do_gh_task`'s job.
+  edits. Implementation is `kp-do-gh-task`'s job.
 - **Soft dedup, no machine idempotency** (§4): a likely duplicate is surfaced to the
   operator, who decides; there is no stable body marker and re-running is not guaranteed
   to converge to zero.

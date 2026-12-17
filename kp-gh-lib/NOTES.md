@@ -11,7 +11,7 @@ budget is **5,000 points/hr** and a query's cost scales with the nodes it return
   board, and an organization-owned board (the `user(login:)` miss below) — so 5 on the common paths and
   6–7 where those add up. `resolve-board.sh` and `item-id.sh` cost 1 point each. Never use `gh project field-list` (102 points) or a board-wide
   `gh project item-list` (305 points / 582 KB on a 254-item board).
-  `kp-do-gh-ready-items` is the one skill that enumerates a whole board, and does it with
+  `kp-do-gh-ready-items` and `kp-do-all-auto` are the skills that enumerate a whole board, and do it with
   `ready-sweep.sh`'s narrow paginated query (3 points).
 - **Pick fields by name client-side, never `field(name:"X")`.** When the board lacks the
   field GraphQL answers with a `NOT_FOUND` error and `gh api graphql` exits 1, which makes
@@ -58,8 +58,8 @@ budget is **5,000 points/hr** and a query's cost scales with the nodes it return
 - **A secondary-limit `403` is a park/escalate reason, not a crash:** stop issuing calls,
   report the limit, and resume later — never retry in a tight loop.
 - **Orchestrators pay the preamble repeatedly.** `kp-do-gh-task-loop` and
-  `kp-do-gh-pr-loop` launch a fresh child per phase (and `kp-do-gh-ready-items` one
-  `kp-do-gh-task-loop` per item), and `--project` carries only an owner and number, so
+  `kp-do-gh-pr-loop` launch a fresh child per phase (and `kp-do-gh-ready-items` starts
+  one `task-loop.sh` run per item), and `--project` carries only an owner and number, so
   every child runs its own preamble at 3–4 points. That is why both
   lookups must stay 1-point queries. `milestone-gate.sh --current` is the exception: 3
   searches, the project-repos query, and 1 point per page of milestone-epic children
@@ -110,7 +110,7 @@ test, lint, CI or child wait inside them follows these rules — including
   phase): `~/.claude/skills/kp-gh-lib/scripts/run-child.sh`, which is that same pattern
   packaged — the detached launch with the family's standard flag set
   (`--permission-mode bypassPermissions --autocompact 150k --settings
-  kp-gh-lib/scripts/headless-settings.json`, plus `--model` and `--chrome` when given), the sentinel
+  kp-gh-lib/scripts/headless-settings.json`, plus `--model`, `--effort` and `--chrome` when given), the sentinel
   derived from `<log>`, the foreground wait, and the capacity grep:
   ```bash
   ~/.claude/skills/kp-gh-lib/scripts/run-child.sh --log "<log>" --cwd "$PWD" --model M [--chrome] \
@@ -130,10 +130,12 @@ test, lint, CI or child wait inside them follows these rules — including
   `run-child.sh --list` shows every live child with its pid, elapsed time, cwd, log and
   prompt.
 - **Several children at once** (`kp-do-gh-ready-items` §3, one stream per repo): an
-  orchestrator with more than one child in flight waits on each in turn with
-  `run-child.sh --wait "<log>" --wait-max-sec <s>`, one foreground call per child,
-  collecting whichever returns a result line first, and never ends its turn while any is
-  in flight. Concurrent children in different repos share the operator's Gradle daemons
+  orchestrator with more than one child in flight waits on each in turn, one foreground
+  call per child, collecting whichever returns a result first, and never ends its turn
+  while any is in flight. `kp-do-gh-ready-items` §3 runs one `task-loop.sh` run per repo
+  and waits with `task-loop.sh --wait "<state>" --wait-max-sec <s>` (exit `3` = still
+  running); its §1.8 resolve and §3.3 audit children wait with
+  `run-child.sh --wait "<log>" --wait-max-sec <s>`. Concurrent children in different repos share the operator's Gradle daemons
   and build resources (CPU, memory, the Gradle user home); `run-child.sh`'s sweep spares
   `GradleDaemon` / `GradleWorkerMain` (`kp-gh-lib/scripts/run-child.sh`) so one child's
   exit never kills another's build. That is why concurrency stops at one child per repo
@@ -152,7 +154,7 @@ test, lint, CI or child wait inside them follows these rules — including
 ## Run state across compaction (family convention)
 
 - **The window.** Every `claude -p` launch in a `SKILL.md` passes `--autocompact 150k`.
-  Measured 2026-09-13 across 768 local `kp-*` session transcripts, as peak per-request
+  Measured across 768 local `kp-*` session transcripts, as peak per-request
   context (input + cache-read + cache-write tokens): median 74k, p90 122k, p95 151k, p99
   240k, max 305k. At 150k a typical run never compacts, and the long tail (40 runs, 26 of
   them `kp-do-gh-task`) compacts instead of paying for, and losing focus in, a 300k
@@ -270,6 +272,7 @@ blocks: …
 
 ## To resolve
 Reply "A" / "B" (or your own answer in a sentence), then run `/kp-resolve-spec-decision <n>`.
+Not sure? Reply "Fable" first for an advisory second opinion from the Fable model; it never counts as your answer.
 
 <details><summary>Details for the resolving agent</summary>
 
@@ -286,7 +289,14 @@ REQ/AC refs, file:line, findings, SHAs, log paths, related issues
 - **A research gate item's resolution prompt names a different command.** Its answer
   feeds the research on the `type:research` item it blocks, so "To resolve" reads
   `Reply "A" / "B" here on #<n> (or your own answer in a sentence), then run
-  /kp-resolve-spec-research <research-n>` — never `/kp-resolve-spec-decision`.
+  /kp-resolve-spec-research <research-n>` — never `/kp-resolve-spec-decision`. The
+  fixed Fable line follows that `/kp-resolve-spec-research` prompt sentence too, as the
+  block's last line.
+- **The Fable line is in every item, verbatim.** The fixed `Not sure? Reply "Fable" …`
+  line, word for word as in the template above, is always the last line of "To resolve", after the resolution prompt and before the
+  blank line that precedes `<details>`, whatever the type, the number of questions or the
+  command the prompt names (§ *Fable opinion* below). A creator never drops or rewords
+  it.
 - Every Recommendation names its confidence (§ *Confidence and creator-decided items*
   below); a `type:decision` whose every Recommendation is `high` is decided by its
   creator at filing, and any other `type:decision` may be answered by
@@ -358,7 +368,10 @@ option clearly best and posts a marked agent-decided comment, then runs
 clearly best on the requirement, the subagent first reads the spec's domain layer
 (§ *Decision layers*): a goal that settles the choice decides it, and a goal the spec
 never states turns the item into a goal question. On a research gate item it runs a
-headless `kp-resolve-spec-research` instead of `kp-resolve-spec-decision`. The body and
+headless `kp-resolve-spec-research` instead of `kp-resolve-spec-decision`. The operator
+can also delegate one item to the Fable model with `kp-fable-decide`, which posts a
+marked agent-decided comment unless its confidence is low. `kp-resolve-decision-fable`
+does the same and then runs `kp-resolve-spec-decision`. The body and
 its "To resolve" line stay written for the operator.
 
 ### Per-type variation
@@ -407,8 +420,8 @@ follows the template, with these differences:
   original title and body back from the escalation comment, adds
   `goal-answered: <key> via <pr-url>` after its last marker line (after the human-only
   fence when it has none, else at the top), and swaps the label back to the type the
-  comment's `restore-type:` line names — `type:decision` when it has none, as on every
-  `kp-resolve-spec-decision-auto` escalation — so a creator-raised question or conflict
+  comment's `restore-type:` line names — `type:decision` when it has none, as on an
+  older escalation comment — so a creator-raised question or conflict
   comes back as itself, never as a decision the auto run may answer. `goal-answered:`
   lines accumulate, one per climb, and the auto run never escalates an item to a key it
   already lists.
@@ -416,6 +429,55 @@ follows the template, with these differences:
 Every search for these markers is a `find-marker.sh` call
 (`~/.claude/skills/kp-gh-lib/scripts/find-marker.sh <repo> goal-ref <key>`), which quotes
 the phrase and confirms each hit by its marker line outside the fence and `<details>`.
+
+### Fable opinion
+
+The operator may ask for an independent, **advisory** opinion from the Fable model before
+answering. It is offered on every item by the Fable line in "To resolve" and decides
+nothing.
+
+- **Request.** A **Fable request** is a comment that `decision-state.sh` lists in
+  `humanCandidates` whose body, after trimming whitespace, removing one trailing `.` and
+  then one pair of surrounding straight (`"…"`) or curly (`“…”`) double quotes, equals
+  `Fable` case-insensitively. Only the latest such request counts: it is **pending** when
+  the script's `fableOpinion` is null or was posted before it (by `created_at`, ties by
+  comment id), so a request made after an earlier opinion is pending again. A request is
+  never an outcome.
+- **Run.** The resolving skill (`kp-resolve-spec-decision` step 3, `kp-resolve-spec-research`
+  §4.3) runs the consult per `~/.claude/skills/kp-fable-consult/SKILL.md` with
+  `--issue <repo>#<n> --spec-repo <spec-repo|none> --raw`, which holds the prompt and
+  reads the issue body and comments itself. Its subagent is read-only by prompt and may
+  use GET-only `gh`, WebSearch and WebFetch as well as Read, Grep and Glob. The skill posts
+  the returned reply as the Comment below, reports the item as `fable-opinion` and stops
+  without deciding, editing the spec or closing the item — the same wait as a
+  no-decision.
+- **Unusable reply.** The consult's `fable-consult skipped: <what>` is an unusable reply:
+  nothing is posted, the request stays pending, and the run reports
+  `fable-opinion skipped: <what>`.
+- **Comment.** Written to a file and posted with
+  `gh issue comment <n> -R <repo> --body-file <file>` on the item whose comments were read
+  (the same `<repo> <n>` passed to `decision-state.sh`):
+
+  ```
+  <!-- kp-fable-opinion -->
+  **Advisory opinion (Fable) — not a decision.**
+
+  <the subagent's reply, verbatim>
+
+  This is advice only. Reply with your own answer, then run the resolution prompt under "To resolve" above.
+  ```
+
+  It never carries `<!-- decision-source: … -->`.
+- **Never a decision.** No skill reads a Fable opinion as a decision or posts one as a
+  `decision-source:` comment; `kp-resolve-spec-decision-auto` weighs it like the body's
+  Recommendation and never adopts it, and an item with a pending request is left to the
+  operator. The operator answering "B" after reading it is an ordinary (a) decision.
+  The one exception is `kp-fable-decide`, which the operator runs to delegate a decision
+  to the Fable model: its high- or medium-confidence decision carries
+  `<!-- decision-source: kp-fable-decide -->` and is an agent decision like
+  `kp-resolve-spec-decision-auto`'s, while its low-confidence refusal is an ordinary
+  `kp-fable-opinion` comment. `kp-resolve-decision-fable` runs that same decide step
+  with wider research and then the resolver.
 
 ### Writing rules
 
@@ -794,8 +856,8 @@ never restate them.
 
 ### Before raising a human-gated item
 
-Covers the creators `kp-sync-spec-tasks` §4–§5, `kp-backfill-contract` §1.4, `kp-do-gh-task` §1.4, `kp-do-gh-pr-loop`
-§3, `kp-decompose-gh-task` §3, `kp-resolve-spec-decision` §4.3 and `kp-audit-alignment`
+Covers the creators `kp-sync-spec-tasks` §4–§5, `kp-backfill-contract` §1.4, `kp-do-gh-task` §1.4, `kp-do-gh-pr-loop-escalate`
+§1, `kp-decompose-gh-task` §3, `kp-resolve-spec-decision` §4.3 and `kp-audit-alignment`
 §7. Each runs this after
 its own dedup finds no existing item and before `gh issue create`. When that dedup
 instead reuses an item carrying `goal-ref:` outside the fence, the creator runs
@@ -902,9 +964,9 @@ reports it, and surfaces a mismatch with the running model, but a session cannot
 its own model or effort mid-run. Human-gated (`type:decision` / `question` / `conflict` /
 `research`) and `type:epic` items get **no** `model:*` label.
 
-The launchers apply the tier when they start a child: `kp-do-gh-task-loop` starts the
-build child, and `kp-gh-lib/scripts/pr-loop.sh` the fix and escalate children, at the
-labelled model and effort. `pr-loop.sh` starts the review child at the labelled model
+The launchers apply the tier when they start a child: `kp-gh-lib/scripts/task-loop.sh`
+starts the build child, and `kp-gh-lib/scripts/pr-loop.sh` the fix and escalate
+children, at the labelled model and effort. `pr-loop.sh` starts the review child at the labelled model
 and effort too, but never below `high`: a `low` or `medium` effort is raised to `high`
 for the review. A label without an effort passes no `--effort`, so its
 review runs at the CLI's default effort.
@@ -945,68 +1007,36 @@ uncertainty picks `model:opus-xhigh`.
 
 ### Model-tier evidence
 
-Measured for #100 on the 31 items of a private backend project merged 2026-09-16..18 (all
-built on the model their label named), recomputed from session transcripts counting
-each `message.id` once, since every posted row predates the #133 fix. A run is found by
+Measured on 31 merged items of one private backend project, each built on the model its
+label named, from session transcripts counting each `message.id` once. A run is found by
 its launch command. **Turns**, **output** and **total** are build + review summed over
 all rounds; **peak** is the largest per-run context (input + cache write + cache read in
 one request). `kp-fix-pr` runs and subagent transcripts are left out. Lines are
-additions + deletions. Item numbers are that private project's issues, except #82, #92, #100, #133
-and #142, which are kp-skills.
+additions + deletions. Medians per item:
 
-| item | tier | files | lines | rounds | turns | peak | output | total | build | review |
+| tier | items | files | lines | turns | peak | output | total | build | review | total per line |
 |---|---|---|---|---|---|---|---|---|---|---|
-| #271 | haiku | 1 | 5 | 3 | 85 | 74k | 26k | 4.8M | 1.3M | 3.5M |
-| #303 | sonnet | 6 | 71 | 1 | 91 | 105k | 31k | 7.3M | 2.8M | 4.6M |
-| #295 | sonnet | 2 | 129 | 2 | 194 | 117k | 98k | 16.1M | 8.4M | 7.7M |
-| #161 | sonnet | 8 | 296 | 1 | 102 | 107k | 42k | 8.8M | 5.2M | 3.7M |
-| #160 | sonnet | 14 | 739 | 1 | 177 | 118k | 78k | 14.9M | 11.4M | 3.5M |
-| #152 | sonnet | 8 | 431 | 1 | 168 | 117k | 75k | 12.9M | 9.5M | 3.5M |
-| #270 | sonnet | 8 | 339 | 1 | 201 | 117k | 102k | 15.6M | 9.7M | 5.9M |
-| #217 | sonnet | 6 | 308 | 1 | 128 | 117k | 76k | 10.5M | 7.4M | 3.1M |
-| #171 | opus | 17 | 925 | 2 | 137 | 117k | 96k | 9.9M | 7.3M | 2.6M |
-| #281 | opus | 18 | 391 | 2 | 81 | 115k | 54k | 5.7M | 2.8M | 2.9M |
-| #169 | opus | 9 | 614 | 1 | 54 | 108k | 44k | 3.5M | 2.4M | 1.1M |
-| #166 | opus | 11 | 364 | 1 | 115 | 116k | 77k | 9.2M | 7.4M | 1.7M |
-| #163 | opus | 6 | 304 | 1 | 99 | 116k | 66k | 6.7M | 3.5M | 3.1M |
-| #157 | opus | 7 | 384 | 1 | 46 | 116k | 31k | 3.1M | 2.4M | 0.7M |
-| #170 | opus | 15 | 567 | 1 | 40 | 101k | 30k | 2.8M | 1.9M | 0.9M |
-| #165 | opus | 9 | 616 | 1 | 46 | 113k | 37k | 3.3M | 2.2M | 1.1M |
-| #162 | opus | 8 | 608 | 1 | 72 | 115k | 50k | 4.8M | 3.2M | 1.5M |
-| #156 | opus | 13 | 434 | 1 | 62 | 105k | 47k | 4.1M | 2.5M | 1.6M |
-| #153 | opus | 18 | 810 | 1 | 107 | 115k | 77k | 8.1M | 5.6M | 2.5M |
-| #168 | opus | 11 | 365 | 1 | 38 | 76k | 27k | 2.3M | 1.4M | 0.9M |
-| #164 | opus | 7 | 247 | 1 | 40 | 84k | 23k | 2.4M | 1.7M | 0.8M |
-| #155 | opus | 11 | 461 | 1 | 54 | 103k | 40k | 3.5M | 2.0M | 1.5M |
-| #151 | opus | 6 | 528 | 1 | 34 | 100k | 31k | 2.3M | 1.6M | 0.6M |
-| #232 | opus | 12 | 282 | 1 | 58 | 112k | 35k | 4.0M | 2.9M | 1.1M |
-| #227 | opus | 20 | 732 | 1 | 117 | 116k | 86k | 9.3M | 7.5M | 1.8M |
-| #23 | opus | 17 | 879 | 1 | 110 | 138k | 82k | 8.4M | 6.9M | 1.5M |
-| #219 | opus | 7 | 646 | 1 | 67 | 114k | 52k | 4.7M | 3.6M | 1.1M |
-| #218 | opus | 4 | 468 | 1 | 85 | 115k | 57k | 5.1M | 4.1M | 1.1M |
-| #70 | opus | 39 | 2054 | 2 | 269 | 116k | 181k | 19.9M | 17.1M | 2.8M |
-| #69 | opus | 36 | 3316 | 2 | 289 | 192k | 243k | 23.7M | 20.6M | 3.1M |
-| #72 | opus | 18 | 1386 | 1 | 114 | 117k | 132k | 7.9M | 6.5M | 1.3M |
+| sonnet | 7 | 8 | 308 | 168 | 117k | 76k | 12.9M | 8.4M | 3.7M | 34k |
+| opus | 23 | 11 | 567 | 72 | 115k | 52k | 4.8M | 3.2M | 1.5M | 9k |
 
-Medians, sonnet (n=7) vs opus (n=23): total 12.9M vs 4.8M, turns 168 vs 72, output 76k
-vs 52k, peak 117k vs 115k; per line changed 33k vs 9k tokens; per acceptance criterion
-1.85M vs 0.87M. At list API prices (cache reads are 93–96% of tokens) the median item
-costs $4.42 on sonnet vs $5.22 on opus ($4.21 for the 17 opus items of 200–800 lines),
-and $1.22 vs $0.99 per 100 lines.
+The one haiku item (5 lines) took 3 rounds, 85 turns and 4.8M tokens. One of the 7 sonnet
+items and 4 of the 23 opus items needed a second round. Per acceptance criterion the
+median is 1.85M on sonnet vs 0.87M on opus. At list API prices (cache reads are 93–96% of
+tokens) the median item costs $4.42 on sonnet vs $5.22 on opus ($4.21 for the 17 opus
+items of 200–800 lines), and $1.22 vs $0.99 per 100 lines.
 
 **Conclusion.** Sonnet items cost about 2.7× the tokens of opus items per item and
-about 3.7× per line. The cause is turns (about 2.3×) at a similar context per turn, not
-a bigger context. **Confidence: high** for tokens and turns in this repo and period;
+about 3.6× per line. The cause is turns (about 2.3×) at a similar context per turn, not
+a bigger context. **Confidence: high** for tokens and turns in that project and period;
 **medium–low** that sonnet saves no money: at list price it breaks even per item and costs
-more per line, and subscription usage limits weight models by an unpublished ratio.
+more per line, and subscription usage limits weight models by an unpublished ratio. On
+this evidence sonnet is no longer assigned to new items.
 
 **Confounders.** Only 7 sonnet items and 1 haiku item. Selection: sonnet got the items
 judged "standard", which should favour it, and its diffs are smaller. The review runs on
-the item's tier too, so review cost is not separated from build cost. All items but #303
-and #295 were built before #92, all before #133, and all but #303, #295 and #171 before
-the item contract lint (#82). Fix runs (up to 5.4M on #69, 3.2M on #295) and subagent
-tokens (up to 3.5M) are excluded. The rubric change this suggests was decided in #142: sonnet is no longer assigned to
-new items.
+the item's tier too, so review cost is not separated from build cost. Most items were
+built before the item contract lint existed. Fix runs (up to 5.4M on one item) and
+subagent tokens (up to 3.5M) are excluded.
 Effort tiers have no measurements yet; the `effort` column of the token-usage report
 (§ *Token-usage report*, written by `report-tokens.sh`) is the source for them.
 
@@ -1195,7 +1225,7 @@ board item, so a build loop can run it without the run that filed it.
   - **A blocker that is an unmerged PR closing no issue** is written
     `blocked-by: <owner>/<repo>#<pr>`. The dependent starts only once that PR is
     `MERGED`; it keeps waiting while the PR is open, and if the PR is closed unmerged
-    (`kp-do-gh-ready-items` §2.2, `kp-do-gh-task-loop` §1.4.3). A PR has no milestone,
+    (`kp-do-gh-ready-items` §2.2, `task-loop.sh`'s entry decision step 3). A PR has no milestone,
     so the edge is outside § *Milestone sequencing*. A PR that closes an issue is
     waited on through that issue.
 - **Epic link = milestone.** Link it as a sub-issue of the **originating item's nearest
@@ -1223,7 +1253,8 @@ traces merged PRs to items and REQs with `scripts/trace-matrix.sh`, describes ea
 code blind, compares that description with the unit's REQs, cross-cutting sections and
 goal frame, and rolls the units up against the goals; the subagents due at each launch
 point run together. A unit's description is cached between rounds: updated from the diff
-when few of its files changed, and rebuilt in full at least every fifth build. Every finding is verified read-only
+when few of its files changed, and rebuilt in full at least every fifth build. A unit over
+the file cap is described in parts, each cached on its own. Every finding is verified read-only
 before it counts, and a confirmed one is filed as an ordinary item — § *Creating an
 item*, on the spec checkout's board with Status Ready, deduplicated in the repo it is
 filed in:
@@ -1240,6 +1271,9 @@ filed in:
 A finding's key is its REQ id, or its `G-<n>` when it names no REQ. A run groups its
 confirmed findings by (filing repo, route, key) and files **one** item per group, listing
 every finding in it with its evidence; each group's item is drafted by its own subagent.
+A `--milestone M<k>` run also marks each confirmed finding gating or not (§ *Audit
+gate*) and groups by gating too; a non-gating group's item carries `audit-gating: no`
+and is filed under the next milestone's epic, not M<k>'s.
 Each group is deduplicated only against issues that existed before the run — every search runs before the first create. Each filed body
 carries one `audit-finding: <kind> <key>` line per kind in its group, so a later audit
 links it instead of filing it again, and a `spec-ref:` the family's readers resolve: the
@@ -1249,12 +1283,16 @@ REQ id, or for a goal-only group the goals section's key with `serves: G-<n>` �
 `audit-filed:` lines.
 Refuted findings are recorded in the report and held back next round while their code
 and spec are unchanged.
+A unit's first round is a full round. Every later round is a **delta round**: it rechecks
+the previous round's findings and compares only what changed between the previous
+round's SHAs and this round's; a difference outside that change is reported, never filed.
+`--full`, a missing previous SHA or one no longer in its clone forces a full round.
 
 ## Milestone sequencing (family convention)
 
 Covers every skill that writes a `blocked-by:` / `blocks:` edge — `kp-sync-spec-tasks` §5, `kp-backfill-contract` §1.4,
 `kp-decompose-gh-task` §6, `kp-create-gh-item` §3, `kp-resolve-spec-decision` §4.3–§4.4 —
-and both that launch work: `kp-do-gh-ready-items` §2–§3 and `kp-do-gh-task-loop` §1.4.
+and both that launch work: `kp-do-gh-ready-items` §2–§3 and `kp-do-gh-task-loop` through `task-loop.sh`.
 Milestones run strictly in order; these rules keep the dependency graph from fighting it.
 
 ### An item's milestone
@@ -1309,6 +1347,9 @@ Milestones run strictly in order; these rules keep the dependency graph from fig
 - **Exempt:** milestone epics and `type:audit` issues are never passed to the script and
   stay as they are created. A `type:audit` report closed at creation would otherwise count
   as a milestone item closed after its own audit, and its milestone would never be done.
+  A `type:audit` report is still added to the board with Status `Done` by
+  `file-audit.sh`, which does not affect the gate because `milestone-gate.sh` never scans
+  the board.
 - **Failed link.** A task-list fallback link gives no milestone (§ *An item's milestone*).
   When native sub-issue linking fails, the run reports
   `no milestone — sub-issue link failed` for that item.
@@ -1405,8 +1446,13 @@ A re-run on unchanged input reaches the same board and changes nothing.
 ### Audit gate
 
 A milestone counts as done only once an alignment audit of it (§ *Alignment audit*) files
-nothing, or the operator accepts what is still open, so drift is fixed before later
-milestones build on it.
+nothing gating, or the operator accepts what is still open, so drift is fixed before later
+milestones build on it. A finding is non-gating when its fix is spec text only
+(`spec-stale`, `extra` marked `keep`), or, for a `missing`, `divergent` or `extra`
+marked `remove` finding, when it would touch only code comments, documentation, log
+statements or message wording and change no behaviour a REQ's acceptance criterion or a
+goal's target observes; a `goal-risk` finding, and any finding in doubt, is gating.
+Non-gating findings are filed under the next milestone's epic and do not hold M<k> open.
 
 - **Done** means: every non-epic item under the milestone is closed, no `type:decision`
   carrying `audit-close: M<k>` is open, and either a `type:audit` issue carrying
@@ -1456,7 +1502,9 @@ milestones build on it.
      `capacity-limit` outcome.
   3. **Read the gate again.** Open → carry on and launch. `waitingOn` with open items
      (the audit filed work into M<k>) → `waiting-on-milestone M<k>`; the next time they
-     are all closed a new round runs, rebuilding only the units that changed. Still
+     are all closed a new round runs — a delta round (§ *Alignment audit*), which rechecks
+     the previous findings and compares only the units that changed. A delta round counts
+     for this gate exactly as a full round does. Still
      `auditNeeded` → step 4.
   4. **Confirm before failing.** The gate sees the new audit only through the search
      index, which can lag a new issue by up to a minute. List the newest audits without
@@ -1520,9 +1568,8 @@ milestones build on it.
   `pr-loop.sh`) therefore close a still-open linked issue explicitly after the merge.
 - **Orchestrators pass no `--base`.** `kp-do-gh-task-loop` and `kp-do-gh-ready-items`
   launch `kp-do-gh-task` without one; the child resolves the branch itself.
-- **`closingIssuesReferences` on a non-default base is empty.** Verified 2026-11-08 on
-  throwaway PR #347 (base `throwaway/341-base`, body `Closes #341`): the field stayed
-  empty. So `preamble.sh --pr` falls back to the first closing keyword (`close[sd]`,
+- **`closingIssuesReferences` on a non-default base is empty.** Verified on a
+  throwaway PR whose body carried a closing keyword: the field stayed empty. So `preamble.sh --pr` falls back to the first closing keyword (`close[sd]`,
   `fix(e[sd])`, `resolve[sd]` + `#<n>`) in the PR body when the field is empty.
 
 ## Operator notifications (family convention)
@@ -1537,15 +1584,15 @@ session they launched has finished — never because an item merged or closed:
    orchestrator re-pings a decision that already blocks an item. One exception is a
    creator-decided item (§ *Human-gated item body* → *Confidence and creator-decided
    items*) whose decision comment posted and that landed Ready: nothing pings at filing,
-   and `kp-do-gh-ready-items` §1.8 pings instead when its resolve fails or finds no spec
-   repo. The other exception is the wait-mode ping: `kp-do-gh-ready-items` sends one
-   wait-mode ping per pass (§3.4) listing the unanswered human-gated items it is waiting
-   on.
+   and `kp-do-gh-ready-items` §1.8 pings instead when its resolve fails. The other exception is the wait-mode ping: `kp-do-gh-ready-items` (and
+   `kp-do-all-auto`, which runs the same pass) sends one wait-mode ping per pass (§3.4)
+   listing the unanswered human-gated items it is waiting on.
 2. **Another stop needs the operator** — a dependency they must land, a stalling
    cross-milestone edge, a failed build, no usable checkout, a failed audit round. The
    orchestrator that hits it pings at once (its **→ notify** tags) and carries on.
-3. **A top-level orchestrator session ends** — `kp-do-gh-ready-items`,
-   `kp-do-gh-task-loop`, `kp-do-gh-pr-loop` and `kp-do-gh-pr-loop-all` send one wrap-up
+3. **A top-level orchestrator session ends** — `kp-do-gh-ready-items`, `kp-do-all-auto`,
+   `kp-do-gh-task-loop`, `kp-do-gh-pr-loop`, `kp-do-gh-pr-loop-all` and
+   `kp-resolve-spec-decision-all` send one wrap-up
    with `send.sh --session-end "<one line>"`. `scripts/run-child.sh` launches every child
    with `KP_HEADLESS_CHILD=1`, and with it set `--session-end` sends nothing, so only the
    session the operator launched reports its end; a usage-limit hit is named in that
@@ -1590,7 +1637,7 @@ an earlier run's figures:
 - **Capped at 100 rows**, oldest dropped first; the sum label counts them
   (`**Sum** (100 runs; 3 oldest rows dropped)`). That also keeps the body far under
   GitHub's 65,536-character comment limit.
-- **Old comments convert in place.** A comment still in the pre-2026-09 single line
+- **Old comments convert in place.** A comment still in the old single-line format
   (`**Token usage (this skill run)** — input: …`) becomes the table's first row, with
   run start, model, effort and subagents `?`. A table in the earlier 7-column format (no
   `effort`, no `subagents`) is converted the same way: each old row gets `?` in both new

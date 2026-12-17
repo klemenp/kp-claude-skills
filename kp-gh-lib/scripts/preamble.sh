@@ -181,8 +181,8 @@ else
 fi
 
 # 5. The work item's issue. With --pr it is the PR's first closing reference.
-# GitHub fills closingIssuesReferences only for a PR into the default branch (verified on
-# #347, base throwaway/341-base, 2026-11-08), so a PR into release/M<k> falls back to the
+# GitHub fills closingIssuesReferences only for a PR into the default branch,
+# so a PR into release/M<k> falls back to the
 # body's first closing keyword — pr-loop.sh's CLOSING_REF pattern.
 # Steps 5 and 6 do nothing on --no-item: it sets neither $pr nor $issue.
 pr_json=null

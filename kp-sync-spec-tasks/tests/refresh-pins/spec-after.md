@@ -6,7 +6,7 @@
 
 **G-1 — Fresh prices.** Every listed product has prices at most 30 days old.
 
-**G-2 — Merchant time.** The merchant schedules a import in one click.
+**G-2 — Merchant time.** The merchant schedules an import in one click.
 
 ### Non-goals
 

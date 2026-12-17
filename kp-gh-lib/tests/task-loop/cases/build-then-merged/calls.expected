@@ -1,0 +1,4 @@
+launch /kp-do-gh-task 7 --project example-org/4
+launch-args --model sonnet --timeout-min 600
+pr-loop start example-org/demo 12 --project example-org/4 --model sonnet
+item-outcome example-org/demo --pr 12

@@ -11,7 +11,7 @@
 # repos/{r}/merges), the open `release/M<k>` → default PR is found or created (body
 # carries `milestone-merge: M<k>` and no closing keyword), its CI is waited on
 # (`gh pr checks --watch`, 540 s), and it is merged with `--merge --delete-branch`.
-# A whole-milestone merge never lands without CI having run (decision #343): when the
+# A whole-milestone merge never lands without CI having run: when the
 # watch reports `no checks reported`, `gh pr checks` is re-polled after `sleep 30` up to
 # 10 times (60 s per re-poll), and once checks appear the watch runs again and decides.
 # Only a PR still reporting no checks after the 10th re-poll counts as a pass. One repo's

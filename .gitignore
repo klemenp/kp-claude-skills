@@ -8,9 +8,9 @@ synced/
 .claude/settings.local.json
 
 # kp-do-gh-task worktrees resolve to ../kp-skills-task-<n> (legacy: ../task-<n>), but
-# guard against strays.
+# guard against strays at the top level (anchored: `kp-gh-lib/tests/task-loop/` is source).
 kp-skills-task-*/
-task-*/
+/task-*/
 
 # OS / editor cruft
 .DS_Store

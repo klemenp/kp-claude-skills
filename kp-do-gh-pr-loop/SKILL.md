@@ -23,12 +23,12 @@ step, the close-out — is `~/.claude/skills/kp-gh-lib/scripts/pr-loop.sh`, so t
 spends a handful of turns per PR, not one per launch, wait and read. Because each child
 runs in a genuinely fresh context, the PR is processed exactly as if the operator had
 typed each `/kp-…` command by hand, one after another.
-`kp-do-gh-task-loop` calls `pr-loop.sh` directly, so this skill is the entry point for
-running the loop on a PR by hand, for `kp-do-gh-pr-loop-all` and for
-`kp-resolve-spec-decision`.
+`kp-do-gh-task-loop` (through `task-loop.sh`) and the repo-wide PR pass call
+`pr-loop.sh` directly, so this skill is the entry point for running the loop on a PR
+by hand and for `kp-resolve-spec-decision` and `kp-resolve-spec-research`.
 
-Runs **inline (no fork)** like its siblings: it is itself a headless child of
-`kp-do-gh-pr-loop-all` and `kp-resolve-spec-decision`, which grep
+Runs **inline (no fork)** like its siblings: it can itself be a headless child of
+`kp-resolve-spec-decision` or `kp-resolve-spec-research`, which grep
 its log for the CLI's usage-limit line, and a fork has not been probed to print that
 line. The children do the isolated,
 long-running work in their own detached sessions, which `pr-loop.sh` blocks on one at a
@@ -88,8 +88,8 @@ Per `~/.claude/skills/kp-gh-lib/NOTES.md` § *Operator notifications*: the decis
 a park raises pings the operator itself — `create-item.sh` sends that message when the
 escalate child files it — so the loop sends **no per-event message**. Its one message is
 the §5 session wrap-up, sent with `--session-end` so it reaches the operator only when
-this run is the session they launched; as a headless child (of
-`kp-do-gh-pr-loop-all` or `kp-resolve-spec-decision`) the script drops it:
+this run is the session they launched; as a headless child the
+script drops it:
 
 ```bash
 ~/.claude/skills/kp-msg-me/scripts/send.sh --session-end "<one-line message>"
@@ -233,7 +233,7 @@ By the terminal line's exit:
 | 5 | `capacity-limit` — `reset=` carries the reset time, and a `limit:` line quotes the child's | §5, whose wrap-up names the hit |
 | 1 | a GitHub lookup or launch failed; the state file is unchanged, so re-running `--wait` retries | report the stderr |
 
-A `--wait` on a finished loop reprints its result. Each child posts its own token-usage
+A `--wait` on a finished loop reprints its result. Each review and fix child posts its own token-usage
 comment (the family convention); this orchestrator **does not** duplicate per-child
 reporting.
 
@@ -244,7 +244,7 @@ Print: the PR and its linked issue (or "none"), the resolved project and model, 
 (report-only) | findings fingerprint changed? | progress/stall — the terminal outcome ∈ `{merged, blocked-on-decision #d,
 merge-blocked, unactionable-finding, ci-not-settling, stalled, max-cycles,
 pr-closed, pr-draft, capacity-limit}` (on `capacity-limit`, quote the child's limit line
-verbatim from the `limit:` line — a parent `kp-do-gh-pr-loop-all` greps this output for it), for a decision
+verbatim from the `limit:` line — a parent skill greps this output for it), for a decision
 issue the escalate child created its report line from NOTES § *Every new item has a milestone*, the close-out result (issue state, board status, and the dependents promoted / skipped, or why that step was skipped or failed), and the
 **log paths** for every child session so the operator can pick up where the
 loop left off.

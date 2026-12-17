@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Take, release or report an exclusive per-key run lock, so two runs never drive the same
-# work item at once. `kp-do-gh-task-loop` §0.4 holds one per item for its whole run and
-# releases it in §4; `kp-do-gh-ready-items` §3 reads it before launching or judging a
-# task-loop child.
+# work item at once. `task-loop.sh` holds one per item for its whole run and releases
+# it at its terminal exit; `kp-do-gh-ready-items` §3 reads it before launching or
+# judging a task-loop child.
 #
 # Usage: run-lock.sh (acquire|release|status) --workspace <dir> <key> [--pid <n>]
 #

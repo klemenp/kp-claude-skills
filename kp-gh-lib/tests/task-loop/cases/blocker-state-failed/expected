@@ -1,0 +1,2 @@
+outcome=milestone-gate-failed reason='blocker-state.sh: boom' state=LOG/task-loop-demo-7.state.json
+exit 4

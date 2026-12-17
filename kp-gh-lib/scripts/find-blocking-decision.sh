@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Find the open human-gated issue — `type:decision`, `type:question` or `type:conflict` —
-# that blocks a work item, its PR or its `spec-ref`. `pr-loop.sh`, `kp-do-gh-task-loop`
+# that blocks a work item, its PR or its `spec-ref`. `pr-loop.sh`, `task-loop.sh`
 # and `kp-do-gh-pr-loop-all` all ask this; they used to restate the search, each slightly
 # differently.
 #

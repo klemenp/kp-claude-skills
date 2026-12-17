@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Fake gh: `issue view <n>` replays issue-<n>.json (the item is #7), applying a -q query
+# the way gh does. Anything else is recorded and fails, so a board write shows up in the
+# call log.
+set -euo pipefail
+# shellcheck source=/dev/null
+. "$(dirname "$0")/fake-lib.sh"
+if [ "$1 $2" != "issue view" ]; then
+  record "gh $*"
+  echo "fake gh: unexpected: $*" >&2
+  exit 1
+fi
+number=$3
+record "gh issue view $number"
+issue="$(fixture "issue-$number.json")"
+query=""
+args=("$@")
+for ((i = 0; i < ${#args[@]} - 1; i++)); do
+  [ "${args[$i]}" = -q ] && query=${args[$((i + 1))]}
+done
+if [ -n "$query" ]; then jq -r "$query" <<<"$issue"; else printf '%s\n' "$issue"; fi

@@ -13,7 +13,8 @@
 #    "latest": "agent"|"session"|null,
 #    "humanCandidates": [{"id", "url", "body"}],
 #    "noDecision": {"id", "url", "newerDecision": bool}|null,
-#    "findings": {"id", "url"}|null}
+#    "findings": {"id", "url"}|null,
+#    "fableOpinion": {"id", "url"}|null}
 #
 # A marker counts only as a whole trimmed line. Order ("latest", "after", "newer") is by
 # `created_at`, ties broken by comment id.
@@ -30,6 +31,8 @@
 #   noDecision      the latest `<!-- kp-resolve-spec-decision:no-decision -->` comment over
 #                   all comments; newerDecision when agent or session was posted after it.
 #   findings        the latest `<!-- decision-source: kp-resolve-spec-research -->` comment.
+#   fableOpinion    the latest `<!-- kp-fable-opinion -->` comment (an advisory opinion,
+#                   never a decision); a Fable request newer than it is still pending.
 #
 # --from-file <json>: `{"args": [...], "comments": [<REST comment objects: id, html_url,
 #   created_at, user {login, type}, body>]}` stands in for the GitHub read (fixtures).

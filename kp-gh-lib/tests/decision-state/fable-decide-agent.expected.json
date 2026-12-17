@@ -1,0 +1,5 @@
+{"cutoffId": null,
+ "agent": {"id": 402, "skill": "kp-fable-decide", "url": "https://github.com/example-org/demo/issues/14#issuecomment-402"},
+ "session": null, "latest": "agent",
+ "humanCandidates": [],
+ "noDecision": null, "findings": null, "fableOpinion": null}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Drives backfill-candidates.sh against the fakes in bin/ (gh, and item-id.sh found through
 # KP_GH_LIB_BIN), which serve the issue listing, comments and board statuses from a state
-# dir and log every call: the skip rules, the failed-at-SHA match, --labelled, sorting, an
-# empty listing, bad arguments and a failing lookup. Offline — no GitHub — so this runs
+# dir and log every call: the skip rules, the failed-at-SHA match, --labelled, --only,
+# sorting, an empty listing, bad arguments and a failing lookup. Offline — no GitHub — so this runs
 # in CI.
 set -uo pipefail
 
@@ -116,6 +116,43 @@ reset_state
 "$script" --repo example-org/demo --project-id PVT_demo > /dev/null 2>&1
 expect "exits 2" "$?" 2
 expect "no gh call made" "$(wc -l < "$work/gh.log" | tr -d ' ')" 0
+
+echo "== --labelled --only"
+reset_state
+seed "$(issue 8 type:coding needs-contract)" "$(issue 7 type:coding needs-contract)" \
+  "$(issue 3 type:coding needs-contract)" "$(issue 5 type:coding needs-contract)"
+echo "In progress" > "$work/status-3"
+echo "In review" > "$work/status-7"
+echo Ready > "$work/status-8"
+failed_comment 7 "$sha"
+output="$("$script" "${args[@]}" --labelled --only 7,3,9)"
+expect "exits 0" "$?" 0
+expect "only the listed numbers, sorted" "$(jq -c 'map(.number)' <<<"$output")" '[3,7]'
+expect "an In progress item is not skipped" "$(entry 3 '[.status, .skip]')" '["In progress",null]'
+expect "an In review item is not skipped and failedAtSha is reported" \
+  "$(entry 7 '[.status, .failedAtSha, .skip]')" '["In review",true,null]'
+expect "an unlisted item has no comments read" "$(comments_read 5):$(comments_read 8)" "0:0"
+expect "an unlisted item is never looked up" "$(looked_up 5):$(looked_up 8)" "0:0"
+expect "the listing query is unchanged" "$(grep -c -- '^issue list -R example-org/demo --label needs-contract --state open --limit 1000 --json number,title,body,labels$' "$work/gh.log")" 1
+
+echo "== --only with a repeated number"
+reset_state
+seed "$(issue 3 type:coding needs-contract)" "$(issue 4 type:coding needs-contract)"
+output="$("$script" "${args[@]}" --labelled --only 3,3)"
+expect "prints issue 3 once" "$?:$(jq -c 'map(.number)' <<<"$output")" '0:[3]'
+expect "issue 3 had one lookup" "$(looked_up 3)" 1
+
+echo "== bad --only arguments"
+reset_state
+"$script" "${args[@]}" --only 3 > /dev/null 2>&1
+expect "--only without --labelled exits 2" "$?" 2
+for bad in "" "3,,4" "0" "03" "3,x" "3, 4"; do
+  error="$("$script" "${args[@]}" --labelled --only "$bad" 2>&1 >/dev/null)"
+  expect "--only '$bad' exits 2 with a usage line" \
+    "$?:$(grep -c '^usage: backfill-candidates.sh' <<<"$error")" "2:1"
+done
+expect "no gh call made" "$(wc -l < "$work/gh.log" | tr -d ' ')" 0
+expect "no item-id.sh call made" "$(wc -l < "$work/item-id.log" | tr -d ' ')" 0
 
 echo "== a failing item-id.sh"
 reset_state

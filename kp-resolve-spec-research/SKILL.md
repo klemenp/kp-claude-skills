@@ -35,7 +35,7 @@ with the extension disconnected is not verified, so that gate passes only on a r
 proves a live browser.
 
 **Goal (success criteria):** the run ends in exactly one of: stopped at a §2 or §3.2 gate with its
-reason; already answered by the operator; gate item raised; no-decision or resolve failed with a log; or
+reason; a Fable opinion posted on a gate item; already answered by the operator; gate item raised; no-decision or resolve failed with a log; or
 resolved — with the spec PR outcome and, for every item the resolve produced, its
 task-loop outcome or the reason it was not run; or capacity-limit. A run that gets past
 the resolver also carries, for every research PR (§6.1.1), its pr-loop outcome or why it
@@ -92,6 +92,10 @@ that holds.
    `kp-resolve-spec-decision-auto` §4.0 turned the gate item into a goal question, whose
    rewritten body drops the marker until `kp-resolve-spec-decision` restores it, and the
    escalated comment's verbatim block still carries it.
+   - **An open gate item with a pending Fable request** (§4.3) → give the advisory
+     opinion per `~/.claude/skills/kp-gh-lib/NOTES.md` § *Human-gated item body* →
+     *Fable opinion* on that gate item, then stop: `fable-opinion <target-repo>#<m>`,
+     with its URL. The research does not run.
    - **An open gate item with no answer** (§4.3), or one carrying `goal-ref:` outside the
      fence — it waits on the operator's goal answer, not on this skill → stop:
      `waiting on gate item #m`, with its URL. Also report any §4.1 post-create step it
@@ -261,6 +265,7 @@ blocks: <target-repo>#<n>
 
 ## To resolve
 Reply "A" / "B" here on #__ISSUE__ (or your own answer in a sentence), then run `/kp-resolve-spec-research <n>` — not `/kp-resolve-spec-decision`: the answer feeds the research on #<n>, which then resolves it.
+Not sure? Reply "Fable" first for an advisory second opinion from the Fable model; it never counts as your answer.
 
 <details><summary>Details for the resolving agent</summary>
 
@@ -311,6 +316,17 @@ postdates `agent` and `session`, so a person's outcome-picking comment after an
 agent-decided one supersedes it — else the one `latest` names. No decision comment → the
 gate item has no answer.
 
+A Fable request (NOTES § *Human-gated item body* → *Fable opinion*) is never an answer.
+Only the latest one counts; when the script's `fableOpinion` is null or was posted before
+it, the gate item has a **pending Fable request**: run the opinion per that section (the consult per
+`~/.claude/skills/kp-fable-consult/SKILL.md` with `--issue <target-repo>#<m> --spec-repo
+<spec-repo|none> --raw`), post
+its comment with `gh issue comment <m> -R <target-repo>` on the gate item (the same
+`<target-repo> <m>` passed to `decision-state.sh`), report the item as `fable-opinion`
+and stop without deciding, editing the spec or closing the item (§2). An unusable reply
+posts nothing and reports `fable-opinion skipped: <what>`. A request already answered by
+a later opinion is skipped and the run goes on as before.
+
 ## 5. Concluded → record, then resolve
 
 ### 5.1 Record the findings
@@ -352,8 +368,7 @@ replaces `status: running`; never `run_in_background` or `Monitor`
 The script owns the detached launch, the exit sentinel and the family's standard flag
 set — `bypassPermissions` among them, required: the resolver edits issues, pushes, opens
 a PR and launches the pr-loop with no human present. It needs no Chrome, so it gets no
-`--chrome`. `--timeout-min 240` kills a resolver that overruns four hours; it ran
-unbounded before.
+`--chrome`. `--timeout-min 240` kills a resolver that overruns four hours.
 
 **Capacity check**, before any GitHub read — the `capacity=` field of the `--wait` result
 line, which also catches the pr-loop's limit line the resolver quotes. Anything but
@@ -452,11 +467,11 @@ Launch and wait on each with `run-child.sh`, as in §5.2:
 ```
 
 then the capacity check on its result line's `capacity=` field. `--timeout-min 600` kills
-a task-loop that overruns ten hours; it ran unbounded before. **A hit stops all further launches:** every remaining item is
+a task-loop that overruns ten hours. **A hit stops all further launches:** every remaining item is
 **not attempted**, and the limit line goes into the report verbatim.
 
 **Outcome from GitHub**, per item: `gh issue view <m> -R <target-repo> --json state`, and
-its PR found as `kp-do-gh-task-loop` §1.2 finds one —
+its PR found as `task-loop.sh` finds one —
 
 - item **CLOSED** with a merged PR → **merged**;
 - an **open PR** → **PR open** (the pr-loop parked it or a decision blocks it), with the
@@ -472,7 +487,8 @@ Print:
 - the target repo, spec repo and project, and whether spec edits or task-loops were
   unavailable from this checkout (§1.3);
 - **the research outcome:** stopped at a gate (the reason, and when a gate item is waiting,
-  its URL and any post-create step it lacks); already answered, with
+  its URL and any post-create step it lacks); a Fable opinion posted on gate item #m,
+  with its comment URL; already answered, with
   `/kp-resolve-spec-decision <n>`; gate item raised, with its URL, its report line from
   NOTES § *Every new item has a milestone*, and the gate items this run closed; or
   concluded, with the findings comment URL;

@@ -1,0 +1,2 @@
+outcome=skipped: needs-contract reason='the body does not meet the coding-item contract' state=LOG/task-loop-demo-7.state.json
+exit 4

@@ -1,0 +1,4 @@
+0
+cycle 1: APPROVED
+close-out: merged PR #12, closed #7
+outcome=merged reason='approved and merged' state=/tmp/fake-pr-loop-demo-12.state.json

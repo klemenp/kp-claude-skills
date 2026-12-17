@@ -12,8 +12,8 @@ decision, CLAUDE.md files grow by appending. This skill resets a project's docum
 the **current** state and leaves history to git. For a code repo the code is the source
 of truth; for a spec repo the spec is, so its canonical files are never compacted — a
 spec that disagrees with the code is `kp-audit-alignment`'s job, and a decision the spec
-should state is `kp-create-gh-item`'s. Where `kp-init-project-repo` writes a project's
-first `CLAUDE.md`, this skill rewrites it once the project has lived a while.
+should state is `kp-create-gh-item`'s. It rewrites the `CLAUDE.md` of a
+project that has lived a while; it does not set up a new one.
 
 Runs **inline (no fork)**: §3 waits for the operator. Its only remote writes are the §4
 branches, tags and PRs; it files no issue and never edits a default branch.

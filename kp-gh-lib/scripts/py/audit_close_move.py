@@ -117,7 +117,8 @@ def file_acceptance(target, refs):
             sibling("file-audit.sh"), "--repo", repo, "--title", f"Audit {milestone} {date}",
             "--body-file", body_file,
             "--dedup-line", f"audit-unit: milestone:{milestone}",
-            "--dedup-line", f"audit-accepted: {repo}#{issue}"]))
+            "--dedup-line", f"audit-accepted: {repo}#{issue}",
+            *(["--project", project] if project else [])]))
     finally:
         os.unlink(body_file)
     if issue_json(step, repo, audit["number"])["state"] == "open":

@@ -15,7 +15,7 @@
 # The earlier-unmerged guard runs only when --create would create the branch.
 #
 # milestone-of.sh is found through KP_GH_LIB_BIN, default this script's own directory.
-# API cost: 1 GraphQL point (milestone-of.sh) and 2–5 REST calls.
+# API cost: 1 GraphQL point (milestone-of.sh) and 1–5 REST calls.
 #
 # Exit: 0 resolved · 1 an API call or milestone-of.sh failed (stderr names it; nothing
 # on stdout) · 2 bad arguments · 3 `earlier-unmerged release/M<j>` on stderr, nothing

@@ -13,7 +13,7 @@
 # to Ready only when it is open, labelled type:coding, Blocked on this board, every
 # blocked-by: blocker it lists is done — an issue once closed, a pull request once merged
 # (one closed unmerged still blocks) — and no open type:decision / type:question /
-# type:conflict issue blocks it (the kp-do-gh-task-loop §1.3 check). Every other
+# type:conflict issue blocks it (task-loop.sh's decision check). Every other
 # dependent is left untouched.
 #
 # Prints one JSON object on stdout:

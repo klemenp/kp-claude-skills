@@ -54,10 +54,10 @@ Dependencies between items are recorded from both ends so either issue is
 self-describing:
 
 - A human-gated issue declares `blocks: <key>` (forward): resolving it unblocks
-  requirement `<key>`. This already existed.
+  requirement `<key>`.
 - Every created item declares `blocked-by: #<n>` (or `blocked-by: <spec-ref>` when
   the blocker is not yet tracked) for each issue that must complete before it.
-  This is the new inverse marker, added by both skills at create time. Omit the
+  This is the inverse marker, added by both skills at create time. Omit the
   line entirely when an item has no blockers — absence means "ready".
 
 Both directions describe **one** "must-complete-before" relation, which stays acyclic
@@ -110,7 +110,8 @@ SKILL.md §2.4.
 Issues describe implementation work, so they belong in the repo where that work is
 built — the **app/service repo**, not the spec repo the skills run in. Both skills
 resolve a `<target-repo>` at runtime (`--repo` argument → config `targetRepo` →
-else ask; `kp-resolve-spec-decision` can also read it from an `owner/repo#n` issue
+else `kp-sync-spec-tasks` stops and lists the candidates, while
+`kp-resolve-spec-decision` asks; the latter can also read it from an `owner/repo#n` issue
 reference) and pass `-R <target-repo>` to every `gh issue`/`gh label` call. The
 skills never default to the spec repo. `epicMapping` overrides may carry a per-doc
 `repo` so different epics fan out to the repos that own them.
@@ -152,9 +153,9 @@ repo so it is created once; everything else dedups against the target repo.
 
 Both skills attach created issues to a GitHub Project (v2). The project is
 resolved at runtime in a fixed order — `--project` argument → config
-`.claude/spec-sync.json` `project` → else **ask the user**, listing candidates
-with `gh project list` (repo owner and `@me`). Never invent or default a project;
-if it cannot be resolved and the user is not prompted, stop.
+`.claude/spec-sync.json` `project` → else `kp-sync-spec-tasks` stops and
+`kp-resolve-spec-decision` asks, both listing candidates with `gh project list` (repo
+owner and `@me`). Never invent or default a project.
 
 Human-gated items (`type:decision` / `type:question` / `type:conflict` /
 `type:research`) are auto-assigned to the project **owner login** at creation so
@@ -168,7 +169,8 @@ auto-assignment was skipped rather than failing the run.
 Decision/question/conflict issues are deliberately **async and human-gated**:
 the binding decision is a GitHub comment, which is auditable and attributable —
 the human's, the marked agent decision `kp-resolve-spec-decision-auto` posts on a
-`type:decision` item when the operator runs it and one option is clearly best, or the
+`type:decision` item when the operator runs it and one option is clearly best, the one
+`kp-fable-decide` posts when the operator delegates the item to the Fable model, or the
 one the creating skill posts at filing when every Recommendation is high-confidence.
 `kp-sync-spec-tasks` never resolves them; it only creates them and then treats an open
 one as BLOCKED. `kp-resolve-spec-decision` reads the latest decision comment (a later
@@ -216,13 +218,14 @@ close comment — and never a bare "no spec change". A `type:conflict` amends **
 doc it names in one branch and one PR; a contradiction fixed on one side is still a
 contradiction.
 
-**An open PR is not an updated spec.** The skill opens the PR and closes the issue
-in the same run, so between those two moments the decision reads as done while the
+**An open PR is not an updated spec.** `kp-resolve-spec-decision` closes the issue
+before its spec PR merges, then merges a clean PR itself or drives it to merged through
+`kp-do-gh-pr-loop` (its §4.7). When that stops short, the decision reads as done while the
 spec still says the old thing. Two things keep that visible: the skill records
 `spec-pr: <url>` on the downstream item and reports the PR as unmerged, and
 `kp-sync-spec-tasks` §2.3 reads that marker's PR state on every later run and reports
-the ref as **spec-drift** until it merges. Neither skill merges it — that stays the
-operator's action.
+the ref as **spec-drift** until it merges. `kp-sync-spec-tasks` never
+merges it.
 
 **Which repo the worktree flow runs in.** The spec docs are in the spec repo while
 the decision issue is in the target repo, so the flow resolves a `<spec-repo>`

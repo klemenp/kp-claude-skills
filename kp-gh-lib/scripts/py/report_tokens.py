@@ -20,7 +20,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 NO_EFFORT = "\u2014"
 MAX_ROWS = 100
 UNKNOWN = "?"
-# The pre-2026-09 single-line comment, converted into the table's first row.
+# The old single-line comment, converted into the table's first row.
 OLD_LINE = re.compile(r"^\*\*Token usage \(this skill run\)\*\*")
 OLD_FIGURES = re.compile(
     r"input: (\d+), output: (\d+), cache write: (\d+), cache read: (\d+)")

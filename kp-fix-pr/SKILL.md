@@ -65,7 +65,7 @@ usage from it to the end of the run.
    Its `latest` is the newest verdict across them (`channel` `review` or `comment`, with
    `verdict`, `at` and `id`), and `fixNeeded` is true only when that verdict requests
    changes and no §6 fix summary is newer than it. A marked comment is an approval only on
-   a `verdict: APPROVED` line; anything else — including the pre-2026-09 format with no
+   a `verdict: APPROVED` line; anything else — including the older format with no
    `verdict:` line — is a denial, and a legacy PR's single upserted comment is simply the
    only entry.
    **Stop — "nothing to fix" — exactly when `.fixNeeded` is `false`** (idempotency: the
@@ -102,7 +102,7 @@ usage from it to the end of the run.
    `~/.claude/skills/kp-gh-lib/scripts/linked-item.sh <owner/repo> <n>`: it is `.issue`
    when non-null, else every `.decisions` entry (each read with `gh issue view <number>
    -R <owner/repo>`) when the list is non-empty, else there is no background issue. Read it for background
-   (`gh issue view <n> --json number,title,body,labels,state`), applying the
+   (`gh issue view <issue> --json number,title,body,labels,state`), applying the
    same human-only strip from §1.3. Read the spec it references only as needed to fix
    correctly. **Do not** re-derive acceptance criteria from scratch; the §1.3–1.4
    findings are the authoritative list.
@@ -133,12 +133,12 @@ acceptance criterion the linked issue lists.
 ## 3. Fix → verify (loop)
 
 Work **surgically** inside the worktree: change only what a finding requires; match
-existing style; don't refactor unrelated code (operator conventions §3).
+existing style; don't refactor unrelated code.
 
 1. Address **every** finding from §1.3–1.4. Each maps to a `file:line` and a concrete
    fix the reviewer already named.
 2. **For a correctness/bug finding, add a reproducing test first, then fix it** — make
-   the test fail, then pass (operator conventions §4).
+   the test fail, then pass.
 3. **Verify.** Discover and run the project's tests, linters, and build (commands from
    its `CLAUDE.md` / README / Makefile / package manifest) in the worktree. If a
    finding was a **failing CI check**, reproduce that check locally where possible and
@@ -186,7 +186,8 @@ Re-check the PR is still open before pushing (idempotency).
    **only if something is staged** (so a resumed run whose fix already landed doesn't
    error or stack an empty/duplicate commit):
    `git -C ../<repo-name>-fix-pr-<n> diff --cached --quiet ||
-   git -C ../<repo-name>-fix-pr-<n> commit -m "<subject>" -m "Refs #<n>. <why>"`. One
+   git -C ../<repo-name>-fix-pr-<n> commit -m "<subject>" -m "Refs #<issue>. <why>"`
+   (`<issue>` is the linked issue; leave the `Refs` out when there is none). One
    logical change; if a prior run already committed the fix, prefer
    `git -C ../<repo-name>-fix-pr-<n> commit --amend` over a second commit, and squash
    WIP before pushing.

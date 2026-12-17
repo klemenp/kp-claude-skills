@@ -3,14 +3,15 @@
 # per item, so the skill reads a handful of lines instead of the board JSON and every body.
 #
 # Usage: ready-sweep.sh --project <owner>/<number> [--repo <owner/name>]
-#          [--only <#,#,…>] [--label <name>] [--status <name>] [--from-file <json>]
+#          [--only <#,#,…>] [--label <name>] [--status <name> | --exclude-status <name>]
+#          [--from-file <json>]
 #
 # Reads:
 #   1. The board, with one narrow paginated GraphQL query (Status, issue number, repo,
-#      state, first 10 labels; ~3 points on a 254-item board). A user-login miss
+#      state, first 10 labels; ~3 points on a few hundred items). A user-login miss
 #      (`NOT_FOUND` beside `"user":null`) re-runs once as `organization(login:)`.
 #   2. Nothing more for a node that is not an OPEN issue in Status `--status` (default
-#      Ready) carrying `type:coding`, `type:decision`, `type:question`, `type:conflict` or
+#      Ready; or, with `--exclude-status`, in any set Status but that one) carrying `type:coding`, `type:decision`, `type:question`, `type:conflict` or
 #      `type:research`, or that `--repo` / `--only` filter out. `--only` takes `#n`, `n`,
 #      `name#n` or `owner/name#n`; a bare entry matching items in two repos is ambiguous.
 #   3. `gh issue view` (1 point) per survivor; `--label` then filters on its full labels.

@@ -54,6 +54,16 @@ A decision answered by `kp-resolve-spec-decision-auto` in a marked comment. A la
 human comment always overrides it.
 See `kp-resolve-spec-decision-auto/SKILL.md`.
 
+### Fable opinion
+
+An advisory opinion from the Fable model, posted as a marked comment when the operator
+replies "Fable" on a human-gated item and runs its resolve command. It never counts as a
+decision; the operator still answers. `kp-fable-consult` produces it, and can also be run
+standalone on any question. `kp-fable-decide` is the deciding counterpart: unlike the
+opinion, its high- or medium-confidence answer counts as an agent decision.
+`kp-resolve-decision-fable` is `kp-fable-decide` followed by the resolver.
+See `kp-gh-lib/NOTES.md` § Human-gated item body → Fable opinion.
+
 ### decision layers
 
 The order in which a choice is settled: domain goals drive feature decisions, and
@@ -94,7 +104,8 @@ See `kp-do-gh-pr-loop/SKILL.md`.
 ### sweep
 
 One pass over a whole board by `kp-do-gh-ready-items`: read every Ready item cheaply,
-launch what can be built, wait, and look again.
+launch what can be built, wait, and look again. `kp-do-all-auto` sweeps the same way
+over every Status but Backlog.
 See `kp-do-gh-ready-items/SKILL.md` and `kp-gh-lib/SKILL.md` § `scripts/ready-sweep.sh`.
 
 ### needs-contract

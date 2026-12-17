@@ -17,9 +17,9 @@ with `milestone-of.sh` / `milestone-gate.sh`, move an item's Status with the 1-p
 token usage with `report-tokens.sh` — never paste those blocks back into a skill.
 
 Never reintroduce `gh project field-list` (102 points) or a board-wide `gh project
-item-list` (305 points / 582 KB on a 254-item board). `kp-do-gh-ready-items` is the one
-skill that legitimately enumerates a whole board, and does it with `ready-sweep.sh`'s
-narrow paginated query (3 points). The full rules and their rationale live in
+item-list` (305 points / 582 KB on a 254-item board). `kp-do-gh-ready-items` and
+`kp-do-all-auto` are the two skills that legitimately enumerate a whole board, and both
+do it with `ready-sweep.sh`'s narrow paginated query (3 points). The full rules and their rationale live in
 `kp-gh-lib/NOTES.md`.
 
 ## Never end the turn while a started command is still running
@@ -60,13 +60,21 @@ pick the model from the item's `model:*` label — a tier that may carry an effo
 elsewhere only to go cheaper, where the skill's own work fits the rubric in
 `kp-gh-lib/NOTES.md` § *Creating an item* → *Model-tier rubric*, and never changing the
 `--model` an orchestrator passes its children (a skill's `model:` overrides the CLI
-`--model` while it runs — probed).
+`--model` while it runs — probed). The one exception is `kp-decompose-gh-task`, which
+carries `model: fable` by operator decision: the quality of its split (slice
+boundaries, carried-down spec rules, model-tier labels) drives every downstream item, so
+it trades cost for quality, and its pin overrides any `--model` an orchestrator passes it.
 
-The four orchestrators, `kp-do-gh-ready-items`, `kp-do-gh-task-loop`, `kp-do-gh-pr-loop`
-and `kp-do-gh-pr-loop-all`, carry `model: sonnet`, because their turns are almost all
-`--wait` polls (781 sessions, 751M tokens, 22% of `kp-*` top-level usage from 2026-09-01
-to 2026-10-09), while `kp-do-gh-task`, `kp-fix-pr` and `kp-review-gh-pr` still never carry
-`model:`. **Effort:** probed on Claude Code 2.1.322 (2026-11-10), `claude -p … --effort
+The orchestrators `kp-do-gh-ready-items`, `kp-do-gh-task-loop`, `kp-do-gh-pr-loop` and
+`kp-do-gh-pr-loop-all` carry `model: sonnet`, because their turns are almost all
+`--wait` polls (22% of `kp-*` top-level token usage over a sample of about
+five weeks; the figure covers those four only), while `kp-do-gh-task`, `kp-fix-pr`
+and `kp-review-gh-pr` still never carry `model:`. `kp-do-all-auto`, the same pass as
+`kp-do-gh-ready-items` over more statuses, carries `model: sonnet` as well.
+`kp-resolve-spec-decision-all` carries
+`model: sonnet` too, for the same kind of turn: its turns are mostly `run-child.sh --wait`
+polls and presenting items to the operator, who makes each decision. Its resolver
+children get no `--model`, so they run at the CLI default model. **Effort:** probed on Claude Code 2.1.322, `claude -p … --effort
 low` and `--effort xhigh` both succeed, while an unknown value only prints `Warning:
 Unknown --effort value '<v>' — ignoring it and using the default effort` and the run
 continues at the default — so `run-child.sh` validates `--effort` itself.
@@ -89,8 +97,8 @@ returns, so write the body with a literal `__ISSUE__` token and `gh issue edit
 `kp-resolve-spec-decision` (§4.3, for a human-gated downstream item),
 `kp-resolve-spec-research` (§4, for its research gate item, whose prompt names
 `/kp-resolve-spec-research <research-n>`) and `kp-audit-alignment` (§7, for the decisions
-it files) all emit such a line and does that post-create substitution — the recipe lives
-in `kp-gh-lib/NOTES.md` § *Creating an item*, where the three creators point. It is
+it files) all emit such a line and do that post-create substitution — the recipe lives
+in `kp-gh-lib/NOTES.md` § *Creating an item*. It is
 best-effort — a failed edit is noted, never fatal.
 
 ## Coding items carry their own contract
@@ -106,13 +114,16 @@ spec or Scope answer folded in, any open one raised as one human-gated item hold
 draft — never filed `needs-contract` (`kp-gh-lib/NOTES.md` § *Settling a failing draft*).
 
 Items filed before the contract are converted by `/kp-backfill-contract` (§1), which
-selects by that same lint, never touches an In progress or In review item, labels a failed
-one `needs-contract` (raising one human-gated item, blocking it, for the gaps the code,
-spec and its Scope leave open) and clears the label from one that now passes both the lint
-and the cold reader. `kp-do-gh-ready-items` and `kp-do-gh-task-loop` launch nothing for an
-item carrying that label and report it as `skipped: needs-contract`, and `kp-do-gh-task`
-§1.2 runs the same lint on the body it is handed: a failing one is labelled, commented and
-left unbuilt.
+selects by that same lint, labels a failed one `needs-contract` (raising one human-gated
+item, blocking it, for the gaps the code, spec and its Scope leave open) and clears the
+label from one that now passes both the lint and the cold reader. A run without `--only`
+never touches an In progress or In review item; the exception is `--only <#,#,…>`, which
+backfills exactly the listed `needs-contract` items, In progress and In review ones
+included. `kp-do-gh-ready-items` and `kp-do-gh-task-loop` launch nothing for an
+item carrying that label and report it as `skipped: needs-contract`;
+`kp-do-all-auto` instead has the item backfilled through `/kp-backfill-contract --only`
+and builds it once the label is gone. `kp-do-gh-task` §1.2 runs the same lint on the body it is handed: a
+failing one is labelled, commented and left unbuilt.
 
 ## Human-gated items are written for the operator
 
@@ -122,6 +133,20 @@ template: plain words, the question first, options described by observable effec
 three questions per item, and the agent's evidence in `<details>`. The template, rules and
 a worked example live in `kp-gh-lib/NOTES.md` § *Human-gated item body*; the creators
 point there and never restate a body shape.
+
+Every such item's "To resolve" ends with a fixed line offering the Fable model's
+**advisory** opinion: the operator replies "Fable" and runs the same command, and
+`kp-resolve-spec-decision` (or `kp-resolve-spec-research` on a gate item) posts the opinion
+— produced by the `kp-fable-consult` skill, which it follows by path — as a marked comment and waits for the operator's own answer. No skill reads it as a
+decision; `kp-resolve-spec-decision-auto` and `kp-do-gh-ready-items` §1.8 leave an item
+with a pending request to the operator (`kp-gh-lib/NOTES.md` § *Human-gated item body* →
+*Fable opinion*). The one exception is `kp-fable-decide`: the operator runs it to delegate
+an item to the Fable model, and unlike the opinion, its high- or medium-confidence
+decision is a marked agent decision the resolver applies; on low confidence it posts an
+ordinary advisory opinion instead. `kp-resolve-decision-fable` runs that decide step with
+wider research and then the resolver, in one command. `kp-do-all-auto` hands every
+unanswered `type:decision` / `type:question` / `type:conflict` item of its board pass to
+`kp-resolve-decision-fable`.
 
 `kp-do-gh-ready-items` §1.8 runs one batched headless `kp-resolve-spec-decision` for all
 Ready `type:decision` / `type:question` items whose comments already hold an answer, which

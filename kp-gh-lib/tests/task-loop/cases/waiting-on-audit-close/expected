@@ -1,0 +1,2 @@
+outcome=waiting-on-audit-close #50 reason='example-org/spec#50 decides whether M0 closes' state=LOG/task-loop-demo-7.state.json
+exit 4

@@ -1,0 +1,2 @@
+outcome=merged reason='PR #12 merged before the loop started' state=LOG/task-loop-demo-7.state.json
+exit 0

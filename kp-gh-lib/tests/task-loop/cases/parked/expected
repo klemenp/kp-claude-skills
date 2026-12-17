@@ -1,0 +1,2 @@
+outcome=parked reason='PR #12 mergeStateStatus=DIRTY' state=LOG/task-loop-demo-7.state.json
+exit 4

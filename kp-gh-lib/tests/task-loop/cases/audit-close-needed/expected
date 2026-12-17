@@ -1,0 +1,2 @@
+outcome=audit-close-needed M0 reason='6 audit rounds of M0; file the audit-close decision in example-org/spec' state=LOG/task-loop-demo-7.state.json
+exit 4

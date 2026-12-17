@@ -1,10 +1,10 @@
 ---
 name: kp-backfill-contract
-description: Rewrite open coding items filed before the coding-item contract into that contract (keeping their Scope, AC and marker text), folding in the answers the code, spec or Scope settle, converting an item once lint and the cold reader pass, and labelling only an item with an open gap or a non-gap failure needs-contract, with one human-gated item raised for its open gaps. Idempotent; manual-only.
+description: Rewrite open coding items filed before the coding-item contract into that contract (keeping their Scope, AC and marker text), folding in the answers the code, spec or Scope settle, converting an item once lint and the cold reader pass, and labelling only an item with an open gap or a non-gap failure needs-contract, with one human-gated item raised for its open gaps; --only <#,#,…> restricts the run to the listed needs-contract items, In progress and In review included. Idempotent; manual-only.
 disable-model-invocation: true
 context: fork
-argument-hint: [spec-path-or-glob] [--repo <owner/name>] [--project <…>] [--limit <n>] [--dry-run]
-allowed-tools: Read, Grep, Glob, Write, Agent, Bash(gh issue:*), Bash(gh project:*), Bash(gh label:*), Bash(gh repo:*), Bash(gh api:*), Bash(gh pr view:*), Bash(jq:*), Bash(cat:*), Bash(diff:*), Bash(git rev-parse:*), Bash(git log:*), Bash(git -C:*), Bash(~/.claude/skills/kp-gh-lib/scripts/preamble.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/item-id.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/backfill-candidates.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-of.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-place.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/create-item.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/lint-item.py:*), Bash(~/.claude/skills/kp-gh-lib/scripts/read-context.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/fresh-checkout.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/body-parts.py:*), Bash(~/.claude/skills/kp-gh-lib/scripts/comment-once.sh:*), Bash(printf:*), Bash(for:*), Bash(continue:*), Bash(:*), Bash([:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-gate.sh:*)
+argument-hint: [spec-path-or-glob] [--repo <owner/name>] [--project <…>] [--limit <n>] [--only <#,#,…>] [--dry-run]
+allowed-tools: Read, Grep, Glob, Write, Agent, Bash(gh issue:*), Bash(gh project:*), Bash(gh label:*), Bash(gh repo:*), Bash(gh api:*), Bash(gh pr view:*), Bash(jq:*), Bash(cat:*), Bash(diff:*), Bash(git rev-parse:*), Bash(git log:*), Bash(git -C:*), Bash(~/.claude/skills/kp-gh-lib/scripts/preamble.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/item-id.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/backfill-candidates.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-of.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-place.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/create-item.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/lint-item.py:*), Bash(~/.claude/skills/kp-gh-lib/scripts/read-context.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/fresh-checkout.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/body-parts.py:*), Bash(~/.claude/skills/kp-gh-lib/scripts/comment-once.sh:*), Bash(~/.claude/skills/kp-gh-lib/scripts/find-marker.sh:*), Bash(printf:*), Bash(for:*), Bash(continue:*), Bash(:*), Bash([:*), Bash(~/.claude/skills/kp-gh-lib/scripts/milestone-gate.sh:*)
 ---
 
 # Backfill the coding-item contract
@@ -18,7 +18,7 @@ converts nothing already converted and raises nothing already raised.
 Its comment markers keep the names they had when this mode lived in `kp-sync-spec-tasks`
 — `<!-- kp-sync-spec-tasks:backfill -->` and
 `<!-- kp-sync-spec-tasks:backfill-failed <sha> -->` — so §1.1 step 3's dedup still matches
-comments posted before the split, and so does `kp-do-gh-task-loop` §1.3. Never rename them.
+comments posted before the split. Never rename them.
 
 **Never asks:** A missing input stops the run with the flag to pass; the skill never
 waits for an answer.
@@ -31,8 +31,10 @@ so a `§0.<n>` cite in NOTES § *Drafting from a spec section* holds here too.
 1. This run's arguments: `$ARGUMENTS` (empty if none). Parse them: a path/glob names the
    spec docs, whose directory is the spec dir (§1); `--repo <owner/name>` restricts the
    run to one repo; `--project <number|owner/number|id>` selects the target GitHub
-   Project (v2); `--limit <n>` caps how many items it converts (§1.1); `--dry-run` sets
-   dry-run, which drafts and checks every selected item and writes nothing.
+   Project (v2); `--limit <n>` caps how many items it converts (§1.1); `--only <#,#,…>`
+   restricts the run to the listed `needs-contract` items (§1 *Only the listed items*);
+   `--dry-run` sets dry-run, which drafts and checks every selected item and writes
+   nothing.
 3. **Config.** If the working dir is not inside a git work tree (a workspace root
    holding several checkouts), use as the run dir for every later step the one immediate
    subdirectory whose `.claude/spec-sync.json` `project` matches `--project` (or, with no
@@ -81,7 +83,7 @@ so a `§0.<n>` cite in NOTES § *Drafting from a spec section* holds here too.
    current-milestone rule with the project §0.4's preamble resolved:
    `~/.claude/skills/kp-gh-lib/scripts/milestone-gate.sh --project <owner/number>
    --current` exiting `0` with `"milestone": "M<k>"` gives `--ref release/M<k>`;
-   `"milestone": null` or a non-zero exit gives no `--ref`, and §7.5 says why
+   `"milestone": null` or a non-zero exit gives no `--ref`, and §1.5 says why
    (`no milestones`, or the first stderr line). Then run
    `~/.claude/skills/kp-gh-lib/scripts/repo-roots.sh --spec-dir <spec-dir>
    [--ref release/M<k>]` from the run's repo root (`kp-gh-lib/SKILL.md`
@@ -121,7 +123,7 @@ nothing on dry-run.
 
 ## 1. Backfill
 
-`/kp-backfill-contract [--dry-run] [--repo <owner/name>] [--limit <n>]`
+`/kp-backfill-contract [--dry-run] [--repo <owner/name>] [--limit <n>] [--only <#,#,…>]`
 rewrites open coding items filed before the contract existed into a contract body
 (`~/.claude/skills/kp-gh-lib/NOTES.md` § *Coding item body*). It runs §0 steps 1, 3, 4,
 5 (the target repo), 7, 9 and 10, then this section. The spec dir is the spec path
@@ -135,7 +137,7 @@ stale. §1.2 checks each doc an item reads, when its path becomes known, and a d
 differs fails only that item (`dirty-spec <path>`). Run it from the spec repo's
 checkout, or from a repo whose `requirementRepos` name the item repos.
 
-### 7.1 Select
+### 1.1 Select
 
 The contract check is the selector: an item needs backfill exactly when its body fails
 `lint-item.py`. A proxy test on the body — a missing `### Context` heading, say — makes an
@@ -177,14 +179,14 @@ item. Selection stops there and nothing is written, exactly as §1.3 already doe
 check phase.
 
 **Accepted cost.** Selection is one `lint-item.py` run per candidate — network calls,
-not a free local string test. Measured on a private backend repo on 2026-09-21: 59 open
-`type:coding` items, about 4m45s wall clock on a cold cache, with 55 of the 59 paying a
-lint run only to be found passing. Steps 3 and 4 keep already-failed and in-flight items
+not a free local string test. On a repo with dozens of open `type:coding` items that is
+minutes of wall clock on a cold cache, and most items pay a lint run only to be found
+passing. Steps 3 and 4 keep already-failed and in-flight items
 out of the *selection* sweep and `--limit` bounds it, but an unbounded run over a whole
 repo pays that, and §1.4's label pass lints each labelled item once more. There is no
 lint-verdict cache.
 
-### 7.2 Draft
+### 1.2 Draft
 
 Per item, with `<b>` = `/tmp/kp-backfill-<repo-name>-<n>` (on dry-run, the session
 scratchpad instead of `/tmp`):
@@ -237,7 +239,7 @@ scratchpad instead of `/tmp`):
 6. A non-zero exit from step 5 means the draft is wrong: rebuild `<b>-sections.md` and
    rerun step 5.
 
-### 7.3 Check
+### 1.3 Check
 
 Run NOTES § *Drafting from a spec section* *Check* steps 1–2 on `<b>-draft.md` with `--repo <repo>` and, for a routed repo,
 `--code-root <code-root>` (§0.9). Fix and rerun at most once, so there are two rounds per item, as in
@@ -246,7 +248,7 @@ rules and re-pass step 5's `assemble` check. `FAIL spec-gap`, `FAIL serves-prese
 `dirty-spec` cannot be fixed in the draft. Lint exit 2 or 4, or `read-context.sh` exit 1 or 2, **stops the run** before
 the next item. Items already written stay written.
 
-### 7.4 Act
+### 1.4 Act
 
 Just before any write, re-run `item-id.sh`. If the item has moved to In progress or In
 review, count it as `skipped in progress` and write nothing.
@@ -341,7 +343,7 @@ review, count it as `skipped in progress` and write nothing.
      <scratchpad>/milestone-current-<owner>-<number>.json`, which does the board add, the
      placement and the link; note each `skipped` step in its JSON; its marker block carries
      `blocks: #<n>` naming the coding item, plus `spec-ref: <key>` when the coding item
-     has one — the form `kp-do-gh-task-loop` §1.3 matches. Its questions are the open
+     has one — the form `task-loop.sh`'s decision check matches. Its questions are the open
      gaps only, at most what NOTES § *Human-gated item body* → *Several questions in one
      impasse* allows, each with a recommended option, never at `confidence: high` — an
      open gap is one no source settles, so this item is never creator-decided
@@ -352,7 +354,7 @@ review, count it as `skipped in progress` and write nothing.
      **Dedup first.** Raise nothing when an open `type:decision` / `type:question` /
      `type:conflict` in that repo already carries, outside its human-only fence, a
      `blocks:` marker naming the item (`#<n>`, `<repo>#<n>` or its `spec-ref:` value).
-     Find it with `kp-do-gh-task-loop` §1.3's single search,
+     Find it with one search,
      `gh issue list -R <repo> --state open --limit 100 --json number,labels,body --search '"#<n>" OR "<spec-ref>" in:body'`,
      dropping the `<spec-ref>` term when the item has none; that existing item takes the
      raised item's place in the comment.
@@ -431,7 +433,73 @@ still clear a label that no longer applies. Report a cleared item as
 `needs-contract` with its gaps. On dry-run, run both checks and any fold in the
 scratchpad, report the result, and edit, remove, label, comment and raise nothing.
 
-### 7.5 Report
+### Only the listed items (--only)
+
+`--only <#,#,…>` converts exactly the listed `needs-contract` items, for a caller such as
+`kp-do-all-auto` that handles one item at a time. Without `--only` nothing in this
+subsection applies, and *Select*, *Act* and the stale-label pass run as written above.
+With it:
+
+- **`--repo` is required.** Issue numbers are repo-scoped, so a run with `--only` and no
+  `--repo <owner/name>` stops with `--only needs --repo <owner/name>` and `NEW_ISSUES=0`
+  as the last line.
+- **Candidates.** *Select* steps 1–5 do not run. A leading `#` on a listed number is
+  stripped, then the candidate list is the output of one call,
+  `~/.claude/skills/kp-gh-lib/scripts/backfill-candidates.sh --repo <repo> --project-id
+  <project-id> --sha <synced SHA> --labelled --only <#,#,…>`: exactly the listed items
+  that are open and carry `needs-contract`. Exit `1` or `2` stops the run with its
+  message and `NEW_ISSUES=0` as the last line, as *Select* step 2 does. A listed number
+  the call did not return gets result `not-labelled` and nothing is done to it.
+  `--limit` has no effect.
+- **Per candidate**, in number order: write its `body` to `<b>-orig.md` and lint it with
+  the call *Select* step 5 makes. Lint exit 1 → the item goes through *Draft*, *Check*
+  and *Act* exactly as a selected item does. Lint exit 0 → the item gets the stale-label
+  pass's handling (cold reader on `<b>-orig.md`, then label removal, fold, or *Fail*
+  steps 2–3). Lint exit 2 or 4 stops the run, as everywhere else. The stale-label pass's
+  own repo-wide enumeration does not run.
+- **Status never skips a candidate.** An In progress or In review candidate is processed
+  like any other, and *Act*'s "just before any write, re-run `item-id.sh`" check is not
+  run for a candidate. Without `--only` both status rules are unchanged.
+- **`failedAtSha` skips nothing.** Neither *Select* step 3's `unchanged-failure` skip nor
+  the stale-label pass's "unless its comments already hold a `backfill-failed <synced
+  SHA>` line" exception applies to a candidate: it is checked and, when every gap meets
+  the **Fold** condition, folded (with the **Second fold** when its condition holds),
+  whatever `failedAtSha` says. A candidate that still has an open gap keeps the label and
+  goes through *Fail* steps 2–3 unchanged (same raise dedup, same `comment-once.sh` call,
+  which posts nothing when the marker comment already exists).
+- **Closed decisions are a source.** For each candidate, call
+  `~/.claude/skills/kp-gh-lib/scripts/find-marker.sh <repo> blocks '#<n>' --state closed`
+  and keep the hits whose `labels` hold `type:decision`, `type:question` or
+  `type:conflict`. For each kept hit `#d`, add the line `decision: <repo>#<d>` to
+  `### Context` unless the body already has it:
+  - on the *Draft* path, when *Draft* step 4 writes Context into `<b>-sections.md`;
+  - on the stale-label path, into a copy of `<b>-orig.md`, `<b>-work.md`, which then
+    takes `<b>-orig.md`'s place as the file the cold reader reads and any fold starts
+    from. `<b>-work.md` is linted with the same call first: lint exit 1 discards it, the
+    item continues on `<b>-orig.md` with no line added, and `decision lines dropped
+    (lint)` is appended to its reasons.
+
+  When a `read-context.sh` run on that body exits `3` and its stderr has a line starting
+  `read-context.sh: <repo>#<d> ` (the decision issue has no comment to load), remove that
+  one line, re-run `body-parts.py assemble` on the *Draft* path, and run the check again;
+  this re-run is not a repair round, and `decision #<d> not loadable` is appended to the
+  item's reasons. A decision that loads is a source whatever comment `read-context.sh`
+  loads for it (its resolution comment, else its latest comment): that text is a settling
+  source when gaps are sorted, and a gap it answers is settled, with source `<repo>#<d>`.
+  On the stale-label path, when a `decision:` line was added and stayed, and the cold
+  reader answers `ok` to all six questions, the item takes the *Pass* steps with
+  `<b>-work.md` as the new body (body edit, audit comment with `<b>-orig.md` as
+  *Previous body*, label removal) and is reported as `converted`; with no line added, the
+  existing label-only removal applies.
+- **Report.** *Report*'s result set gains `not-labelled`, with its own counted section
+  `not-labelled (n)`. A `not-labelled` row has `-` for title and status and the fixed
+  reason `not open or not labelled needs-contract`. `decision #<d> not loadable` and
+  `decision lines dropped (lint)` appear in the reasons column. Nothing else in *Report*
+  changes, and `NEW_ISSUES` still counts raised items only.
+- **`--dry-run`** keeps its meaning: checks run in the scratchpad and nothing is edited,
+  labelled, commented or raised.
+
+### 1.5 Report
 
 Before the table, print a `Next steps` section. It lists only items that still need the
 operator — never a converted or folded one: one line per `needs-contract` item —

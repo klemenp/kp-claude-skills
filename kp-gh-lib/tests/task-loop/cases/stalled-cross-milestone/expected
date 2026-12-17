@@ -1,0 +1,2 @@
+outcome=stalled-cross-milestone example-org/demo#5 reason='example-org/demo#5 sits in a later milestone (M3)' state=LOG/task-loop-demo-7.state.json
+exit 4

@@ -11,14 +11,25 @@ between skills through GitHub, never through shared memory.
 - **Spec skills** turn intent into items. `kp-project-spec` writes the spec,
   `kp-sync-spec-tasks` files a coding item per unimplemented requirement, and the
   `kp-resolve-spec-*` skills fold a human's or an agent's decision back into the spec.
+  `kp-resolve-spec-decision-all` is the interactive walk: it asks the operator about each
+  Ready decision and launches `kp-resolve-spec-decision` children one at a time.
 - **Intake skills** file or reshape single items: `kp-create-gh-item`, `kp-check`,
   `kp-decompose-gh-task`, `kp-backfill-contract`.
 - **Build and review skills** do the work on one item: `kp-do-gh-task` builds it and
   opens a PR, `kp-review-gh-pr` reviews and merges or denies, `kp-fix-pr` fixes a denial.
 - **Orchestrators** hold no judgement of their own. `kp-do-gh-pr-loop`,
-  `kp-do-gh-task-loop`, `kp-do-gh-pr-loop-all` and `kp-do-gh-ready-items` launch the
-  skills above as headless children, wait, read the outcome from GitHub, and decide what
-  to launch next.
+  `kp-do-gh-task-loop`, `kp-do-gh-pr-loop-all`, `kp-do-gh-ready-items` and
+  `kp-do-all-auto` launch the skills above as headless children, wait, read the outcome
+  from GitHub, and decide what to launch next. `kp-do-all-auto` is the ready-items pass
+  over every Status but Backlog, handing unanswered human-gated items to
+  `kp-resolve-decision-fable`.
+- **Advisory consultant**: `kp-fable-consult` gets an independent, never-deciding
+  opinion from the Fable model; other skills (the two resolvers, for a Fable request)
+  follow it by path.
+- **Delegated decider**: `kp-fable-decide` has the Fable model decide a question or a
+  human-gated item; unlike the opinion, its high- or medium-confidence decision counts as
+  an agent decision, and on low confidence it refuses. `kp-resolve-decision-fable` is
+  that decide step, with wider research, plus the headless resolver.
 - **Audit**: `kp-audit-alignment` describes merged code without seeing the spec, then
   compares the two and files confirmed differences as ordinary items.
 
@@ -56,7 +67,7 @@ script documents its usage, output and exit codes in its header and in
 | Items and markers | `create-item.sh`, `link-item.sh`, `epic-convert.sh`, `find-marker.sh`, `set-marker.sh`, `body-parts.py`, `comment-once.sh`, `lint-item.py`, `read-context.sh`, `backfill-candidates.sh` |
 | Dependencies and decisions | `edge-check.sh`, `blocker-state.sh`, `unblock-dependents.sh`, `find-blocking-decision.sh`, `decision-state.sh`, `goal-question.sh` |
 | Milestones | `milestone-of.sh`, `milestone-gate.sh`, `milestone-place.sh`, `milestone-branch.sh`, `milestone-merge.sh`, `milestone-tag.sh`, `audit-close-move.sh` |
-| PR loop and verdicts | `pr-loop.sh`, `pr-verdict-state.sh`, `review-scope.sh`, `post-verdict-comment.sh`, `find-task-pr.sh`, `linked-item.sh`, `item-outcome.sh`, `research-prs.sh`, `ci-failure-excerpt.sh`, `branch-cleanup.sh` |
+| PR loop and verdicts | `pr-loop.sh`, `task-loop.sh`, `pr-verdict-state.sh`, `review-scope.sh`, `post-verdict-comment.sh`, `find-task-pr.sh`, `linked-item.sh`, `item-outcome.sh`, `research-prs.sh`, `ci-failure-excerpt.sh`, `branch-cleanup.sh` |
 | Spec and audit | `spec-index.py`, `spec-branch.sh`, `spec-pr-check.sh`, `spec-pr-fastmerge.sh`, `trace-matrix.sh`, `audit-prev.sh`, `file-audit.sh` |
 | Checkouts and worktrees | `ensure-checkout.sh`, `fresh-checkout.sh`, `repo-roots.sh`, `worktree.sh` |
 | Headless runtime | `run-child.sh`, `run-lock.sh`, `run-verify.sh`, `model-label.sh`, `report-tokens.sh`, `restore-run-state.py`, `notes-section.sh` |
